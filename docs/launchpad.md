@@ -40,7 +40,7 @@ Run these commands from the repository root. On the host, container-backed recip
 | `make check` | Run `format-check` and `lint`. Run `analyze` or `ci` for C/C++ static analysis. |
 | `make build` | Build and install the ROS workspace with colcon, using a merged install, CMake testing enabled, and compilation database export. |
 | `make test` | Run pytest with `-m "not hardware"`, then run CMake package tests through colcon. Build first. |
-| `make run` or `make sim` | Launch `robot_bringup/bringup_launch.py` with `mode:=sim`. Build first. |
+| `make run` or `make sim` | Launch `arctos_bringup/bringup_launch.py` with `mode:=sim`. Build first. |
 | `make run-hardware` | Launch with `mode:=hardware`. The starter’s Python composition root raises `NotImplementedError` until the project implements hardware support. |
 | `make clean` | Delete generated `build/`, `install/`, and `log/`, including local build and test diagnostics. |
 | `make update-platform` | Host only. Pull the shared platform image, rebuild and recreate `dev`, and run container preflight. |
@@ -52,10 +52,10 @@ Run these commands from the repository root. On the host, container-backed recip
 
 | Path | Responsibility |
 | --- | --- |
-| `src/robot_application/` | Python ROS package. Contains the entry point, composition root, lifecycle owner, ROS nodes, services, interfaces, adapters, emulators, and package-local tests. |
-| `src/robot_cpp/` | C++ ROS package. Headers live in `include/robot_cpp/`, implementations in `src/`, and GoogleTest sources in `test/`. |
-| `src/robot_bringup/` | System-level launch files under `launch/` and project runtime settings under `config/`. CMake installs both directories into the package share directory. |
-| `src/robot_description/` | Robot descriptions, geometry, and alternative model assets installed into the package share directory. |
+| `src/arctos_application/` | Python ROS package. Contains the entry point, composition root, lifecycle owner, ROS nodes, services, interfaces, adapters, emulators, and package-local tests. |
+| `src/arctos_cpp/` | C++ ROS package. Headers live in `include/arctos_cpp/`, implementations in `src/`, and GoogleTest sources in `test/`. |
+| `src/arctos_bringup/` | System-level launch files under `launch/` and project runtime settings under `config/`. CMake installs both directories into the package share directory. |
+| `src/arctos_description/` | Robot descriptions, geometry, and alternative model assets installed into the package share directory. |
 | `tests/` | Workspace-level Python tests, currently including motor emulation tests under `integration/`. |
 | `scripts/` | Environment activation and entry point, setup, preflight, build, C++ quality and test wrappers, platform updater, and production smoke test. |
 | `.devcontainer/`, `.vscode/` | VS Code Dev Container configuration and workspace editor settings. |
@@ -93,7 +93,7 @@ Pytest discovers tests under `src/` and `tests/` and rejects unregistered marker
 
 ```sh
 launchpad-pytest -m integration
-launchpad-pytest src/robot_application/test/test_virtual_can.py
+launchpad-pytest src/arctos_application/test/test_virtual_can.py
 ```
 
 Once your project has hardware tests and a configured fixture, select the Python hardware suite explicitly with `launchpad-pytest -m hardware`. For CMake test results, see `build/<package>/test_results/` and `build/<package>/Testing/`. Look in `log/` for colcon output.
@@ -103,7 +103,7 @@ Once your project has hardware tests and a configured fixture, select the Python
 The [GitHub Actions workflow](../.github/workflows/ci.yaml) runs on pull requests, pushes to `main`, and manual dispatch. It cancels superseded runs for the same workflow and ref.
 
 1. **Software gate.** A Linux runner executes `make preflight`, `make setup`, and `make ci`. The workflow uploads available colcon logs and CMake test results for seven days, prints Compose logs on failure, and tears down the development service and its volumes.
-2. **Production validation.** After the software gate, native `amd64` and `arm64` jobs each build the `runtime` target and run `scripts/smoke-test.sh` inside the image. The script verifies that all four starter packages are discoverable, imports `rclpy` and `robot_application`, and waits for the C++ subscriber to log `Received heartbeat` in simulation.
+2. **Production validation.** After the software gate, native `amd64` and `arm64` jobs each build the `runtime` target and run `scripts/smoke-test.sh` inside the image. The script verifies that all four starter packages are discoverable, imports `rclpy` and `arctos_application`, and waits for the C++ subscriber to log `Received heartbeat` in simulation.
 3. **Publication.** On runs for `main` outside pull request events, each architecture job authenticates with GHCR using `GITHUB_TOKEN` and pushes its validated image under `build-<run-id>-<arch>`. The run ID stays the same across partial reruns, so an architecture job that already passed can contribute its validated image. Once both jobs pass, the publisher combines those images into a multi-architecture manifest and verifies the `sha-<commit>` tag. GHCR receives `main` and `sha-<commit>` tags under `ghcr.io/<lowercase-owner>/<lowercase-repo>`. This step references the validated images directly.
 
 Project maintainers manage Actions and GHCR access for their repository and adapt the smoke test to their deployed application. Pull requests run validation without publishing images. The workflow publishes deployable artifacts. Deployment to a robot is a downstream responsibility.
@@ -119,9 +119,9 @@ Project maintainers manage Actions and GHCR access for their repository and adap
 To build and run the starter’s production simulation locally from the host, use the same Docker target as CI and supply the launch command:
 
 ```sh
-docker build --target runtime --tag launchpad-runtime:local .
-docker run --rm -it launchpad-runtime:local \
-  ros2 launch robot_bringup bringup_launch.py mode:=sim
+docker build --target runtime --tag arctos-runtime:local .
+docker run --rm -it arctos-runtime:local \
+  ros2 launch arctos_bringup bringup_launch.py mode:=sim
 ```
 
 To run a published version, substitute the repository’s lowercase owner and name and the full commit SHA. Use `main` to follow the latest published build, or pin the manifest digest for immutable deployment.
@@ -129,7 +129,7 @@ To run a published version, substitute the repository’s lowercase owner and na
 ```sh
 IMAGE=ghcr.io/your-org/your-robot:sha-your-full-commit-sha
 docker pull "$IMAGE"
-docker run --rm -it "$IMAGE" ros2 launch robot_bringup bringup_launch.py mode:=sim
+docker run --rm -it "$IMAGE" ros2 launch arctos_bringup bringup_launch.py mode:=sim
 ```
 
 The runtime entry point activates ROS and Python, requires the installed overlay, and executes the supplied command. The image defaults to `bash`. Supply an explicit command in deployment and configure robot interfaces, runtime settings, and networking for the target system.

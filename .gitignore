@@ -1,6 +1,6 @@
 
 # ============================================================
-# BURC Launchpad Template — .gitignore
+# arctos — Git ignore rules
 # ============================================================
 
 # ROS 2 / colcon generated artifacts

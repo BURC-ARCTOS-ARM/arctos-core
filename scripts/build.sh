@@ -16,7 +16,7 @@ ORANGE=$'\033[38;5;208m'
 BOLD=$'\033[1m'
 RESET=$'\033[0m'
 
-printf '\n%b%s Build%b\n' "${BOLD}${ORANGE}" '🚀 BURC Launchpad' "${RESET}"
+printf '\n%b%s Build%b\n' "${BOLD}${ORANGE}" '🦾 ARCTOS' "${RESET}"
 
 printf '%b======================%b\n\n' \
     "${ORANGE}" "${RESET}"

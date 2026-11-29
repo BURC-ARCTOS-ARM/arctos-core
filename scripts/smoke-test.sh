@@ -17,15 +17,15 @@
 
 set -euo pipefail
 
-printf '\n\033[1;38;5;208m%s Production Smoke Test\033[0m\n' '🚀 BURC Launchpad'
+printf '\n\033[1;38;5;208m%s Production Smoke Test\033[0m\n' '🦾 ARCTOS'
 printf '=======================================\n\n'
 
 # Verify package discovery through the installed ROS overlay.
 for package in \
-    robot_application \
-    robot_cpp \
-    robot_description \
-    robot_bringup
+    arctos_application \
+    arctos_cpp \
+    arctos_description \
+    arctos_bringup
 do
     ros2 pkg prefix "$package" >/dev/null
 
@@ -35,7 +35,7 @@ done
 # Verify the production Python environment.
 /opt/venv/bin/python -c '
 import rclpy
-import robot_application
+import arctos_application
 '
 
 printf '[PASS] Production Python imports\n'
@@ -44,7 +44,7 @@ printf '[PASS] Production Python imports\n'
 # its output for subsequent behavioural verification.
 LOG_FILE="$(mktemp)"
 
-ros2 launch robot_bringup bringup_launch.py mode:=sim \
+ros2 launch arctos_bringup bringup_launch.py mode:=sim \
     >"$LOG_FILE" 2>&1 &
 
 LAUNCH_PID=$!

@@ -4,11 +4,11 @@ This replaceable demonstration exercises the Python and C++ ROS 2 packages, virt
 
 ## Application architecture
 
-The [bringup launch file](../src/robot_bringup/launch/bringup_launch.py) starts separate Python and C++ processes. The packages share a ROS message contract on `heartbeat` (`std_msgs/msg/UInt64`). The Python node publishes an incrementing counter once a second. The C++ node subscribes and passes the sequence to a service that detects discontinuities. The bringup package declares dependencies on both application packages.
+The [bringup launch file](../src/arctos_bringup/launch/bringup_launch.py) starts separate Python and C++ processes. The packages share a ROS message contract on `heartbeat` (`std_msgs/msg/UInt64`). The Python node publishes an incrementing counter once a second. The C++ node subscribes and passes the sequence to a service that detects discontinuities. The bringup package declares dependencies on both application packages.
 
 ```mermaid
 flowchart TD
-    Bringup["robot_bringup sets LAUNCHPAD_MODE"] --> PyMain["Python __main__.py"]
+    Bringup["arctos_bringup sets LAUNCHPAD_MODE"] --> PyMain["Python __main__.py"]
     Bringup --> CppMain["C++ main.cpp"]
     PyMain --> PyCompose["Python composition.py"]
     CppMain --> CppCompose["C++ composition.cpp"]
@@ -54,21 +54,21 @@ Before enabling hardware mode, the project must implement its actual device prot
 
 ### Robot descriptions and simulation assets
 
-Put URDF or Xacro descriptions in `src/robot_description/urdf/`, semantic descriptions in `srdf/`, visual and collision geometry in `meshes/`, and alternative simulation models in `models/`. These directories start as placeholders. CMake installs their contents under `share/robot_description` and excludes the placeholder files.
+Put URDF or Xacro descriptions in `src/arctos_description/urdf/`, semantic descriptions in `srdf/`, visual and collision geometry in `meshes/`, and alternative simulation models in `models/`. These directories start as placeholders. CMake installs their contents under `share/arctos_description` and excludes the placeholder files.
 
-Resolve installed assets through the ROS package index using `ament_index_python.packages.get_package_share_directory` in Python or `ament_index_cpp::get_package_share_directory` in C++. Put system launch and configuration files in `robot_bringup` and declare dependencies in the consuming package’s manifest. Project maintainers supply the robot model, choose and configure any physics simulator or planning stack, and integrate it into bringup. The default bringup does not start a simulator or load robot description assets.
+Resolve installed assets through the ROS package index using `ament_index_python.packages.get_package_share_directory` in Python or `ament_index_cpp::get_package_share_directory` in C++. Put system launch and configuration files in `arctos_bringup` and declare dependencies in the consuming package’s manifest. Project maintainers supply the robot model, choose and configure any physics simulator or planning stack, and integrate it into bringup. The default bringup does not start a simulator or load robot description assets.
 
 ## Extending or replacing the example
 
 ### Python
 
-1. Put application logic under `src/robot_application/robot_application/services/` and write package-local unit tests under `src/robot_application/test/`.
+1. Put application logic under `src/arctos_application/arctos_application/services/` and write package-local unit tests under `src/arctos_application/test/`.
 2. Define external dependency contracts under `interfaces/`, implement concrete dependencies in `adapters/` or `emulators/`, and assemble them in `composition.py`. Update the ROS layer under `nodes/` when topics, messages, or scheduling change.
 3. Keep package metadata and ament resource registration in `setup.py`, `setup.cfg`, `resource/`, and `package.xml`. The `ament_python` package installs a console script named `heartbeat`. That executable starts the whole Python application, including the motor node in simulation.
 4. Run `make format` and `make lint`, then `make build` and `make test`. Use `make sim` to exercise the installed application with the C++ monitor.
 
 ### C++
 
-1. Keep ROS-independent logic in `src/robot_cpp/src/services/` with headers under `include/robot_cpp/services/`. Put ROS topics, timers, and message handling in `nodes/` within those source and include trees.
+1. Keep ROS-independent logic in `src/arctos_cpp/src/services/` with headers under `include/arctos_cpp/services/`. Put ROS topics, timers, and message handling in `nodes/` within those source and include trees.
 2. Add new targets and dependencies to the package’s `CMakeLists.txt` and declare their ROS dependency keys in `package.xml`. Follow the existing split between the standalone `heartbeat_monitor_service` library and the installed `heartbeat_monitor` executable.
 3. Register tests under `if(BUILD_TESTING)` with `ament_add_gtest`. Rebuild with `make build` and run `make check`, `make analyze`, and `make test`.

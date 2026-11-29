@@ -1,8 +1,8 @@
 # ============================================================
-# BURC Launchpad — Project Makefile
+# arctos — Project Makefile
 # ============================================================
 #
-# TITLE: BURC Launchpad Template Makefile
+# TITLE: arctos — Contributor commands
 # AUTHOR: Cole H. Shaigec
 # DATE: November 2026
 # MAINTAINERS: Boston University Robotics Club
@@ -40,7 +40,7 @@ RESET  := \033[0m
 # Application configuration
 # ============================================================
 
-APP_PACKAGE := robot_bringup
+APP_PACKAGE := arctos_bringup
 APP_LAUNCH  := bringup_launch.py
 
 
@@ -75,17 +75,12 @@ endif
 # ============================================================
 
 help:
-	@printf '\n%b%s Command Reference%b\n' "$(BOLD)$(ORANGE)" '🚀 BURC Launchpad' "$(RESET)"
+	@printf '\n%b%s Command Reference%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
+	@printf 'Powered by BURC Launchpad\n'
 	@printf '%b=================%b\n' "$(ORANGE)" "$(RESET)"
 	@printf '\n  make help             Show this command reference (default)\n'
 	@printf '\nGetting started:\n'
-	@printf '  make liftoff          Initialize a clean template checkout on the host\n'
-	@printf '    PROJECT=<id> is required. DISPLAY_NAME overrides the generated name.\n'
-	@printf '    ICON sets the project icon (default: 🚀).\n'
-	@printf '    DRY_RUN=1 previews changes. DRY_RUN=0 (default) applies them.\n'
-	@printf '    make liftoff PROJECT=arctos\n'
-	@printf '    make liftoff PROJECT=arctos DISPLAY_NAME="ARCTOS" DRY_RUN=1\n'
-	@printf '    make liftoff PROJECT=arctos DISPLAY_NAME="ARCTOS" ICON="🦾"\n'
+	@printf '  make liftoff          One-time template initializer (already complete)\n'
 	@printf '  make preflight        Check host or development container readiness\n'
 	@printf '  make setup            Start the development container on the host and install dependencies\n'
 	@printf '\nFormatting and quality checks:\n'
@@ -205,12 +200,12 @@ run: sim
 
 # Execute against emulated external dependencies.
 sim:
-	@printf '\n%b%s Application (simulation)%b\n' "$(BOLD)$(ORANGE)" '🚀 BURC Launchpad' "$(RESET)"
+	@printf '\n%b%s Application (simulation)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
 	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim
 
 # Explicitly opt into physical hardware execution.
 run-hardware:
-	@printf '\n%b%s Application (hardware)%b\n' "$(BOLD)$(ORANGE)" '🚀 BURC Launchpad' "$(RESET)"
+	@printf '\n%b%s Application (hardware)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
 	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware
 
 # ============================================================
@@ -220,7 +215,7 @@ run-hardware:
 # Execute Python and CMake-based package tests.
 # Physical hardware tests are excluded by default in pytest.
 test:
-	@printf '\n%b%s Tests%b\n' "$(BOLD)$(ORANGE)" '🚀 BURC Launchpad' "$(RESET)"
+	@printf '\n%b%s Tests%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
 	@$(RUN) launchpad-pytest -m "not hardware"
 	@$(RUN) bash scripts/cpp-test.sh
 

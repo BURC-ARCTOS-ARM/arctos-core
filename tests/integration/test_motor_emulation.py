@@ -2,12 +2,12 @@
 
 import pytest
 
-from robot_application.adapters.motor import MotorDriver
-from robot_application.emulators.motor import MotorEmulator
-from robot_application.emulators.virtual_can import (
+from arctos_application.adapters.motor import MotorDriver
+from arctos_application.emulators.motor import MotorEmulator
+from arctos_application.emulators.virtual_can import (
     VirtualCanTransport,
 )
-from robot_application.interfaces.can_transport import CanFrame
+from arctos_application.interfaces.can_transport import CanFrame
 
 
 @pytest.mark.integration

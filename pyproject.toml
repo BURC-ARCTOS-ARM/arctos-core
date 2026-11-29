@@ -1,5 +1,5 @@
 # ============================================================
-# TITLE: BURC Launchpad Template pyproject.toml
+# TITLE: arctos — Python project configuration
 # AUTHOR: Cole H. Shaigec
 # DESCRIPTION: Project-level Python dependency configuration
 # MAINTAINERS: Boston University Robotics Club
@@ -30,9 +30,9 @@
 # ============================================================
 
 [project]
-name = "burc-launchpad-template"
+name = "arctos"
 version = "0.1.0"
-description = "Standardized ROS2 project template for BURC"
+description = "ROS 2 workspace for ARCTOS"
 requires-python = ">=3.14,<3.15"
 dependencies = []
 
@@ -48,7 +48,7 @@ target-version = "py314"
 line-length = 100
 src = [
     "src",
-    "src/robot_application",
+    "src/arctos_application",
     ]
 
 extend-exclude = [

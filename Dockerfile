@@ -2,7 +2,7 @@
 # syntax=docker/dockerfile:1
 
 # ============================================================
-# TITLE: BURC Launchpad Template
+# TITLE: arctos — Container build
 # DESCRIPTION: Standardized ROS 2 project container architecture
 # AUTHOR: Cole H. Shaigec
 # DATE: November 2026
@@ -28,7 +28,7 @@
 # ------------------------------------------------------------
 
 FROM ghcr.io/burc-operations-support/launchpad:main AS development
-LABEL org.opencontainers.image.title="BURC Launchpad"
+LABEL org.opencontainers.image.title="ARCTOS"
 
 SHELL ["/bin/bash", "-c"]
 
@@ -171,7 +171,7 @@ RUN source /usr/local/bin/launchpad-env.sh --underlay-only \
 # Additional runtime dependencies are resolved from the
 # project's ROS manifests.
 FROM ros:lyrical-ros-core-resolute AS runtime
-LABEL org.opencontainers.image.title="BURC Launchpad"
+LABEL org.opencontainers.image.title="ARCTOS"
 
 SHELL ["/bin/bash", "-c"]
 
@@ -235,8 +235,8 @@ COPY --chmod=755 \
 # Project developers should normally leave this unchanged.
 #
 # Example Compose commands:
-#   ["ros2", "run", "robot_application", "heartbeat"]
-#   ["ros2", "launch", "robot_bringup", "bringup_launch.py", "mode:=sim"]
+#   ["ros2", "run", "arctos_application", "heartbeat"]
+#   ["ros2", "launch", "arctos_bringup", "bringup_launch.py", "mode:=sim"]
 #
 # exec in the entrypoint script allows application processes
 # to receive container shutdown signals directly.

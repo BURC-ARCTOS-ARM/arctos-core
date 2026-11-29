@@ -1,6 +1,6 @@
 
 # ============================================================
-# BURC Launchpad Template — .dockerignore
+# arctos — Docker build context exclusions
 # ============================================================
 
 # Git metadata
