@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.16)
+project(robot_bringup LANGUAGES NONE)
+
+find_package(ament_cmake REQUIRED)
+
+# Install system-level launch files and configuration.
+install(
+    DIRECTORY launch config
+    DESTINATION share/${PROJECT_NAME}
+    PATTERN ".gitkeep" EXCLUDE
+)
+
+ament_package()

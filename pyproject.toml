@@ -1,0 +1,122 @@
+# ============================================================
+# TITLE: BURC Launchpad Template pyproject.toml
+# AUTHOR: Cole H. Shaigec
+# DESCRIPTION: Project-level Python dependency configuration
+# MAINTAINERS: Boston University Robotics Club
+#
+# Python dependencies are managed using uv.
+# ROS dependencies are declared in package.xml and
+# resolved using rosdep.
+#
+# NOTICES TO USERS
+# - The BURC standard for managing project-level Python dependencies is:
+#
+#   uv add <dependency>       (add a dependency)
+#   uv remove <dependency>    (remove a dependency)
+#   uv sync --locked          (install locked dependencies)
+#
+#   DO NOT install project dependencies using pip or uv pip install.
+#   These commands bypass the project's dependency declarations.
+#
+#   uv add updates pyproject.toml and uv.lock, ensuring that dependencies
+#   are declared, resolved, and reproducible across environments.
+#
+#   Dependencies installed manually without being declared may appear
+#   to work locally but will not be reproduced in clean builds or CI. 
+#   This is a major source of AVOIDABLE bugs!
+#
+#   ROS dependencies remain managed through package.xml and rosdep.
+#   
+# ============================================================
+
+[project]
+name = "burc-launchpad-template"
+version = "0.1.0"
+description = "Standardized ROS2 project template for BURC"
+requires-python = ">=3.14,<3.15"
+dependencies = []
+
+[tool.uv]
+package = false
+
+# ============================================================
+# Python code quality
+# ============================================================
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+src = [
+    "src",
+    "src/robot_application",
+    ]
+
+extend-exclude = [
+    "build",
+    "install",
+    "log",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # Pyflakes
+    "I",    # Import ordering
+    "B",    # flake8-bugbear
+    "UP",   # Python modernization
+    "SIM",  # Code simplification
+    "ANN",  # Type annotations
+]
+
+ignore = [
+    "E501", # Line length is primarily managed by the formatter
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+# ============================================================
+# Python automated testing
+# ============================================================
+
+[tool.pytest.ini_options]
+
+# Discover package-local tests and workspace-level
+# integration and end-to-end tests.
+testpaths = [
+    "src",
+    "tests",
+]
+
+# Standardized test naming conventions.
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+
+# Do not discover tests in generated workspace artifacts.
+norecursedirs = [
+    "build",
+    "install",
+    "log",
+    ".git",
+    ".venv",
+    "__pycache__",
+]
+
+# Reject unregistered markers and invalid configuration.
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "-ra",
+]
+
+# Standardized test categories.
+markers = [
+    "integration: tests involving multiple application components",
+    "e2e: end-to-end system tests",
+    "hardware: tests requiring physical robot hardware",
+]

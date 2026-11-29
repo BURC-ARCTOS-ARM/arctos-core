@@ -1,0 +1,20 @@
+{
+    "python.analysis.diagnosticMode": "openFilesOnly",
+    "python.analysis.indexing": false,
+
+    "files.watcherExclude": {
+        "**/build/**": true,
+        "**/install/**": true,
+        "**/log/**": true,
+        "**/.pytest_cache/**": true,
+        "**/__pycache__/**": true
+    },
+
+    "search.exclude": {
+        "**/build": true,
+        "**/install": true,
+        "**/log": true
+    },
+
+    "C_Cpp.intelliSenseMemoryLimit": 512
+}

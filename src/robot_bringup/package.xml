@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+
+<!--
+    TITLE: BURC Launchpad Bringup Package Manifest
+    DESCRIPTION: System-level application orchestration
+    AUTHOR: Cole H. Shaigec
+    DATE: November 2026
+    MAINTAINERS: Boston University Robotics Club
+-->
+
+<package format="3">
+
+    <name>robot_bringup</name>
+    <version>0.1.0</version>
+    <description>BURC Launchpad system bringup</description>
+
+    <maintainer email="burobotclub@gmail.com">
+        Boston University Robotics Club
+    </maintainer>
+
+    <license>Apache-2.0</license>
+
+    <buildtool_depend>ament_cmake</buildtool_depend>
+
+    <!-- System orchestration dependencies -->
+    <exec_depend>launch</exec_depend>
+    <exec_depend>launch_ros</exec_depend>
+
+    <!-- Constituent application packages -->
+    <exec_depend>robot_application</exec_depend>
+    <exec_depend>robot_cpp</exec_depend>
+
+    <export>
+        <build_type>ament_cmake</build_type>
+    </export>
+
+</package>

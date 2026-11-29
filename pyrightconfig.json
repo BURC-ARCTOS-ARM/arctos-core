@@ -1,0 +1,25 @@
+{
+    "include": ["src", "scripts"],
+    "exclude": [
+        "**/__pycache__",
+        "build",
+        "install",
+        "log"
+    ],
+    "extraPaths": [
+        "src",
+        "src/robot_application",
+        "/opt/ros/lyrical/lib/python3.14/site-packages",
+        "/usr/lib/python3/dist-packages",
+        "/opt/burc/tools/pytest/lib/python3.14/site-packages"
+    ],
+    "pythonVersion": "3.14",
+    "pythonPlatform": "Linux",
+    "venvPath": "/opt",
+    "venv": "venv",
+    "typeCheckingMode": "standard",
+    "reportMissingImports": "error",
+    "reportMissingTypeStubs": "none",
+    "reportMissingModuleSource": "warning",
+    "useLibraryCodeForTypes": true
+}

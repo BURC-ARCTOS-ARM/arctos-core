@@ -1,0 +1,49 @@
+<?xml version="1.0"?>
+
+<!--
+    TITLE: BURC Launchpad C++ Package Manifest
+    DESCRIPTION: ROS 2 package metadata and dependency declarations
+    AUTHOR: Cole H. Shaigec
+    DATE: November 2026
+    MAINTAINERS: Boston University Robotics Club
+-->
+
+<package format="3">
+
+    <name>robot_cpp</name>
+    <version>0.1.0</version>
+    <description>BURC Launchpad example C++ application</description>
+
+    <maintainer email="burobotclub@gmail.com">
+        Boston University Robotics Club
+    </maintainer>
+
+    <license>Apache-2.0</license>
+
+    <!-- Build system -->
+    <buildtool_depend>ament_cmake</buildtool_depend>
+
+    <!-- Application dependencies -->
+    <!-- 
+        NOTE: we are NOT declaring robot_application
+        as a dependency for robot_cpp or vice versa!
+        In Launchpad's example ROS2 application, these
+        two packages will communicate over a standard
+        ROS2 message contract rather than depending on
+        one another's ROS implementations. This ensures
+        separation of concerns and allows independent,
+        concurrent development. The bringup package will
+        declare the relevant dependency relationships.
+    -->
+    <depend>rclcpp</depend>
+    <depend>std_msgs</depend>
+
+    <!-- Testing dependencies -->
+    <test_depend>ament_cmake_gtest</test_depend>
+
+    <!-- Package build configuration -->
+    <export>
+        <build_type>ament_cmake</build_type>
+    </export>
+
+</package>

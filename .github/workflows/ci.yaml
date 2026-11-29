@@ -1,0 +1,220 @@
+# ============================================================
+# TITLE: BURC Launchpad CI/CD
+# DESCRIPTION: Validate and deliver robot applications
+# AUTHOR: Cole H. Shaigec
+# MAINTAINERS: Boston University Robotics Club
+# ============================================================
+
+name: Continuous Integration and Delivery
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: ci-cd-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ----------------------------------------------------------
+  # Stage 1: Software quality gate
+  # ----------------------------------------------------------
+
+  quality-gate:
+    name: Software Quality Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify host environment
+        run: make preflight
+
+      - name: Provision development environment
+        run: make setup
+
+      - name: Execute software quality gate
+        run: make ci
+
+      - name: Upload diagnostic artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: launchpad-diagnostics
+          path: |
+            log/
+            build/**/test_results/
+            build/**/Testing/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Display container logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Tear down development environment
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+
+  # ----------------------------------------------------------
+  # Stage 2: Production builds and runtime validation
+  # ----------------------------------------------------------
+
+  production:
+    name: Production (${{ matrix.arch }})
+    needs: quality-gate
+    if: ${{ needs.quality-gate.result == 'success' }}
+    
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      fail-fast: false
+
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # GHCR requires lowercase repository names.
+      - name: Resolve production image name
+        id: image
+        shell: bash
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Build production image
+        run: |
+          docker build \
+            --target runtime \
+            --tag launchpad-runtime:validation \
+            .
+
+      - name: Execute production smoke tests
+        run: |
+          docker run --rm \
+            --mount "type=bind,source=$PWD/scripts/smoke-test.sh,target=/tmp/smoke-test.sh,readonly" \
+            launchpad-runtime:validation \
+            bash /tmp/smoke-test.sh
+
+      # Pull requests validate production images but do not
+      # publish them.
+      - name: Authenticate with GHCR
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Publish the exact image that passed runtime validation.
+      # Keep staging tags stable across partial reruns so the manifest
+      # can reuse images from architecture jobs that already passed.
+      - name: Publish validated architecture image
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          TAG="build-${GITHUB_RUN_ID}-${ARCH}"
+
+          docker tag \
+            launchpad-runtime:validation \
+            "${IMAGE}:${TAG}"
+
+          # Retry transient registry failures, including potential
+          # races during initial package creation.
+          for attempt in 1 2 3; do
+            if docker push "${IMAGE}:${TAG}"; then
+              exit 0
+            fi
+
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "[WARN] Registry push failed. Retrying..."
+              sleep $((attempt * 10))
+            fi
+          done
+
+          echo "[FAIL] Registry publication failed after three attempts."
+          exit 1
+
+
+  # ----------------------------------------------------------
+  # Stage 3: Publish multi-architecture production image
+  # ----------------------------------------------------------
+
+  publish:
+    name: Publish Production Image
+    needs: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Resolve production image name
+        id: image
+        shell: bash
+        run: |
+          echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate with GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Configure Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Publish a multi-architecture manifest referencing
+      # the previously validated architecture images.
+      #
+      # No application rebuild occurs at this stage.
+      - name: Publish production manifest
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          BUILD="build-${GITHUB_RUN_ID}"
+
+          docker buildx imagetools create \
+            --tag "${IMAGE}:main" \
+            --tag "${IMAGE}:sha-${GITHUB_SHA}" \
+            "${IMAGE}:${BUILD}-amd64" \
+            "${IMAGE}:${BUILD}-arm64"
+
+      - name: Verify published manifest
+        env:
+          IMAGE: ${{ steps.image.outputs.name }}
+        run: |
+          docker buildx imagetools inspect \
+            "${IMAGE}:sha-${GITHUB_SHA}"
