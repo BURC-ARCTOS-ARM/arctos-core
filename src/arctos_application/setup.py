@@ -20,11 +20,6 @@ setup(
     zip_safe=False,
     maintainer="Boston University Robotics Club",
     maintainer_email="burobotclub@gmail.com",
-    description="ARCTOS Python application",
+    description="ARCTOS Python CAN tooling",
     license="Apache-2.0",
-    entry_points={
-        "console_scripts": [
-            "heartbeat = arctos_application.__main__:main",
-        ],
-    },
 )

@@ -1,0 +1,9 @@
+<library path="arctos_hardware_interface">
+  <class name="arctos_interface/ArctosInterface"
+         type="arctos_hardware_interface::ArctosInterface"
+         base_class_type="hardware_interface::SystemInterface">
+    <description>
+      ros2_control SystemInterface for the Arctos arm using MKS SERVO42D/57D CAN drivers
+    </description>
+  </class>
+</library>

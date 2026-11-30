@@ -1,35 +1,34 @@
-# 🦾 ARCTOS
+# ARCTOS
 
-A Boston University Robotics Club (BURC) robotics project, powered by BURC Launchpad.
-
-## Project overview
-
-- **Purpose and scope** — Describe the robot, its users, and what the team plans to build.
-- **Subsystems and deployment** — Record the planned hardware, software responsibilities, and deployment environment.
+ARCTOS is a six-axis robot arm workspace on BURC Launchpad and ROS 2 Lyrical.
+It includes the robot description, ros2_control, MoveIt, and a GenericSystem
+simulation. The production hardware plugin uses MKS CAN motors over Linux
+SocketCAN.
 
 ## Contributor quickstart
 
-Clone this project repository and open its root. Install the host prerequisites in the
-[Launchpad developer reference](docs/launchpad.md), then run:
+Start Docker Desktop or Docker Engine, then run these commands from the checkout:
 
 ```sh
 make preflight
 make setup
 make build
-make sim
+make sim SCENARIO=joint_sweep
 ```
 
-Use `make help` for the command reference and `make ci` to run the software checks
-before opening a pull request. Follow the developer reference to attach VS Code to
-the development container.
+The joint sweep moves the base by 0.15 radians from its measured start and verifies
+feedback. Use `make sim` for an idle headless system or
+`make sim RVIZ=1 SCENARIO=joint_sweep` after configuring host display access.
+Use `make ci` to build and run the Launchpad quality gates and tests.
 
-## Current implementation
+Physical bringup requires explicit selection with
+`make run-hardware CAN_INTERFACE=can0` in a Linux environment with that interface.
+The plugin starts unconfigured. Physical activation is a separate commissioning
+step.
 
-The [starter application](docs/starter-application.md) is a replaceable demonstration
-of ROS 2 heartbeat communication and virtual motor emulation. Robot hardware is
-unconfigured, model directories are empty, and bringup does not start a physics simulator.
+See the [ARCTOS runtime guide](docs/arctos-runtime.md) for package responsibilities,
+macOS RViz setup, hardware limitations, provenance, and backend selection. See
+the [Launchpad developer reference](docs/launchpad.md) for container workflows,
+quality checks and deployment.
 
-## Maintainers
-
-Boston University Robotics Club · burobotclub@gmail.com.
-Record the project lead and subsystem owners here as the team assigns them.
+Maintained by the Boston University Robotics Club.

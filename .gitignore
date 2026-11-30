@@ -93,3 +93,7 @@ rosbag2_*/
 # Local container overrides
 docker-compose.override.yml
 compose.override.yaml
+
+# Local incoming snapshot and generated overlays
+/new_code_for_merge/
+/.arctos-xauthority

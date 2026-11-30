@@ -1,0 +1,166 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ros2_control hardware description for the 6-DOF Arctos arm over SocketCAN or mock hardware -->
+  <xacro:macro name="arctos_ros2_control" params="name can_interface:=can0 use_mock_hardware:=true">
+    <ros2_control name="${name}" type="system">
+
+      <hardware>
+        <xacro:if value="${use_mock_hardware}">
+          <!-- Simulated hardware plugin that mirrors commanded joint states without CAN hardware -->
+          <plugin>mock_components/GenericSystem</plugin>
+        </xacro:if>
+        <xacro:unless value="${use_mock_hardware}">
+          <plugin>arctos_interface/ArctosInterface</plugin>
+          <!-- Linux SocketCAN device name (can0 for CANable, vcan0 for virtual CAN testing) -->
+          <param name="can_interface">${can_interface}</param>
+          <!-- Per-query reply timeout in milliseconds -->
+          <param name="can_timeout_ms">20</param>
+          <!-- Fallback motor speed in RPM when no velocity command is provided -->
+          <param name="default_speed_rpm">300</param>
+          <!-- MKS ramp rate (0-255; 0 disables ramping) -->
+          <param name="acceleration">10</param>
+        </xacro:unless>
+      </hardware>
+
+      <!-- Base rotation joint (MKS CAN ID 1) -->
+      <joint name="X_joint">
+        <param name="motor_id">1</param>
+        <param name="gear_ratio">13.5</param>
+        <param name="inverted">false</param>
+        <command_interface name="position">
+          <param name="min">${-pi}</param>
+          <param name="max">${pi}</param>
+        </command_interface>
+        <command_interface name="velocity">
+          <param name="min">-15.0</param>
+          <param name="max">15.0</param>
+        </command_interface>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+
+      <!-- Shoulder joint (MKS CAN ID 2) -->
+      <joint name="Y_joint">
+        <param name="motor_id">2</param>
+        <param name="gear_ratio">150.0</param>
+        <param name="inverted">false</param>
+        <command_interface name="position">
+          <param name="min">-0.96</param>
+          <param name="max">2.18</param>
+        </command_interface>
+        <command_interface name="velocity">
+          <param name="min">-1.4</param>
+          <param name="max">1.4</param>
+        </command_interface>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+
+      <!-- Elbow joint (MKS CAN ID 3) -->
+      <joint name="Z_joint">
+        <param name="motor_id">3</param>
+        <param name="gear_ratio">150.0</param>
+        <param name="inverted">false</param>
+        <command_interface name="position">
+          <param name="min">${-pi/2}</param>
+          <param name="max">${70.0/180.0*pi}</param>
+        </command_interface>
+        <command_interface name="velocity">
+          <param name="min">-1.4</param>
+          <param name="max">1.4</param>
+        </command_interface>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+
+      <!-- Forearm roll joint (MKS CAN ID 4) -->
+      <joint name="A_joint">
+        <param name="motor_id">4</param>
+        <param name="gear_ratio">48.0</param>
+        <param name="inverted">false</param>
+        <command_interface name="position">
+          <param name="min">${-pi}</param>
+          <param name="max">${pi}</param>
+        </command_interface>
+        <command_interface name="velocity">
+          <param name="min">-4.4</param>
+          <param name="max">4.4</param>
+        </command_interface>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+
+      <!-- Wrist pitch joint (MKS CAN ID 5) -->
+      <joint name="B_joint">
+        <param name="motor_id">5</param>
+        <param name="gear_ratio">67.82</param>
+        <param name="inverted">false</param>
+        <command_interface name="position">
+          <param name="min">-1.55</param>
+          <param name="max">1.55</param>
+        </command_interface>
+        <command_interface name="velocity">
+          <param name="min">-3.0</param>
+          <param name="max">3.0</param>
+        </command_interface>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+
+      <!-- Wrist roll joint (MKS CAN ID 6) -->
+      <joint name="C_joint">
+        <param name="motor_id">6</param>
+        <param name="gear_ratio">67.82</param>
+        <param name="inverted">false</param>
+        <command_interface name="position">
+          <param name="min">${-pi}</param>
+          <param name="max">${pi}</param>
+        </command_interface>
+        <command_interface name="velocity">
+          <param name="min">-3.0</param>
+          <param name="max">3.0</param>
+        </command_interface>
+        <state_interface name="position">
+          <param name="initial_value">0.0</param>
+        </state_interface>
+        <state_interface name="velocity"/>
+      </joint>
+
+      <!-- Mock gripper jaw states so robot_state_publisher and MoveIt receive full TF in simulation -->
+      <xacro:if value="${use_mock_hardware}">
+        <joint name="Left_jaw_joint">
+          <command_interface name="position">
+            <param name="min">0.0</param>
+            <param name="max">0.015</param>
+          </command_interface>
+          <state_interface name="position">
+            <param name="initial_value">0.0</param>
+          </state_interface>
+        </joint>
+
+        <joint name="Right_jaw_joint">
+          <command_interface name="position">
+            <param name="min">0.0</param>
+            <param name="max">0.015</param>
+          </command_interface>
+          <state_interface name="position">
+            <param name="initial_value">0.0</param>
+          </state_interface>
+        </joint>
+      </xacro:if>
+
+    </ros2_control>
+  </xacro:macro>
+
+</robot>

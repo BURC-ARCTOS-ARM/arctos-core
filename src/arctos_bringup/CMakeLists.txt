@@ -10,4 +10,6 @@ install(
     PATTERN ".gitkeep" EXCLUDE
 )
 
+install(PROGRAMS scripts/joint_sweep.py DESTINATION lib/${PROJECT_NAME} RENAME joint_sweep)
+
 ament_package()

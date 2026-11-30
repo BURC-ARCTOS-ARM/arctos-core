@@ -56,6 +56,8 @@ printf '\n[2/2] Resolving ROS dependencies...\n'
 rosdep update --rosdistro "${ROS_DISTRO}" \
     | sed '/^Skip distro /d'
 
+apt-get update
+
 rosdep install \
     --from-paths /workspace/src \
     --ignore-src \

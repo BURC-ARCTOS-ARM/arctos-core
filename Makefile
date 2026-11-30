@@ -42,6 +42,13 @@ RESET  := \033[0m
 
 APP_PACKAGE := arctos_bringup
 APP_LAUNCH  := bringup_launch.py
+RVIZ ?= 0
+SCENARIO ?= none
+SIM_DOMAIN_ID ?= 67
+CAN_INTERFACE ?=
+RVIZ_DISPLAY ?= host.docker.internal:0
+RVIZ_XAUTHORITY ?= /workspace/.arctos-xauthority
+
 
 
 # ============================================================
@@ -68,6 +75,11 @@ ifeq ($(LAUNCHPAD_ENV),development)
 else
     RUN := docker compose exec -T dev /usr/local/bin/liftoff
     IN_CONTAINER := false
+endif
+
+# RViz connects to an authenticated host X server when explicitly requested.
+ifeq ($(RVIZ),1)
+    RVIZ_ENV := env DISPLAY="$(RVIZ_DISPLAY)" XAUTHORITY="$(RVIZ_XAUTHORITY)" QT_QPA_PLATFORM=xcb
 endif
 
 # ============================================================
@@ -98,8 +110,8 @@ help:
 	@printf '\nRunning the application:\n'
 	@printf '  Launch file: %s/%s\n' "$(APP_PACKAGE)" "$(APP_LAUNCH)"
 	@printf '  make run              Run in simulation mode (same as make sim)\n'
-	@printf '  make sim              Run with simulated external dependencies\n'
-	@printf '  make run-hardware     Run in physical hardware mode\n'
+	@printf '  make sim              Run GenericSystem simulation (options RVIZ=1 SCENARIO=joint_sweep)\n'
+	@printf '  make run-hardware     Stage physical hardware (requires CAN_INTERFACE=<interface>)\n'
 	@printf '\nMaintenance:\n'
 	@printf '  make clean            Remove generated build, install, and log directories\n'
 	@printf '  make update-platform  Upgrade Launchpad and recreate the development container (host only)\n'
@@ -201,12 +213,12 @@ run: sim
 # Execute against emulated external dependencies.
 sim:
 	@printf '\n%b%s Application (simulation)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
-	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim
+	@$(RUN) $(RVIZ_ENV) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim use_rviz:=$(if $(filter 1,$(RVIZ)),true,false) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)"
 
 # Explicitly opt into physical hardware execution.
 run-hardware:
 	@printf '\n%b%s Application (hardware)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
-	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware
+	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware can_interface:="$(CAN_INTERFACE)"
 
 # ============================================================
 # Automated testing

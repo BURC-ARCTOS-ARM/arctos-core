@@ -1,6 +1,6 @@
 # BURC Launchpad developer reference
 
-This reference accompanies the Launchpad tooling in this checkout. See the [repository README](../README.md) for contributor onboarding and the [starter application guide](starter-application.md) for the included example.
+This reference accompanies the Launchpad tooling in this checkout. See the [repository README](../README.md) for contributor onboarding and the [ARCTOS runtime guide](arctos-runtime.md) for robot bringup.
 
 ## Operating environments
 
@@ -15,7 +15,7 @@ Install Git, Bash, Make, Python 3.9 or newer, and Docker with the `docker compos
 
 ## Development workflow
 
-From the checkout root, run `make preflight`, `make setup`, `make build`, and `make ci`. Use `make sim` to run the starter application after building.
+From the checkout root, run `make preflight`, `make setup`, `make build`, and `make ci`. Use `make sim` to run the robot simulation after building.
 
 For VS Code, open the project root and choose **Dev Containers: Reopen in Container**. The configuration attaches to Compose service `dev` at `/workspace`, selects `/opt/venv/bin/python`, and requests Python, Pylance, Python Debugger, Ruff, and C/C++ extensions. Run `make preflight` in the integrated Bash terminal to inspect the ROS and language toolchains. Closing the Dev Container stops its Compose environment. From the host, `docker compose up -d dev` restarts an already provisioned service.
 
@@ -41,7 +41,7 @@ Run these commands from the repository root. On the host, container-backed recip
 | `make build` | Build and install the ROS workspace with colcon, using a merged install, CMake testing enabled, and compilation database export. |
 | `make test` | Run pytest with `-m "not hardware"`, then run CMake package tests through colcon. Build first. |
 | `make run` or `make sim` | Launch `arctos_bringup/bringup_launch.py` with `mode:=sim`. Build first. |
-| `make run-hardware` | Launch with `mode:=hardware`. The starter’s Python composition root raises `NotImplementedError` until the project implements hardware support. |
+| `make run-hardware` | Stage the SocketCAN plugin in the unconfigured lifecycle state. Provide `CAN_INTERFACE=<interface>`. |
 | `make clean` | Delete generated `build/`, `install/`, and `log/`, including local build and test diagnostics. |
 | `make update-platform` | Host only. Pull the shared platform image, rebuild and recreate `dev`, and run container preflight. |
 | `make ci` | Run `build`, `check`, `analyze`, and `test` in sequence. This is the local equivalent of the workflow’s software gate after setup. |
@@ -52,11 +52,12 @@ Run these commands from the repository root. On the host, container-backed recip
 
 | Path | Responsibility |
 | --- | --- |
-| `src/arctos_application/` | Python ROS package. Contains the entry point, composition root, lifecycle owner, ROS nodes, services, interfaces, adapters, emulators, and package-local tests. |
-| `src/arctos_cpp/` | C++ ROS package. Headers live in `include/arctos_cpp/`, implementations in `src/`, and GoogleTest sources in `test/`. |
+| `src/arctos_application/` | Python CAN interfaces, adapters, virtual bus, broker, wire codec, and tests. |
+| `src/arctos_hardware_interface/` | C++ ros2_control hardware plugin, MKS codec and Linux SocketCAN transport. |
+| `src/arctos_moveit_config/` | MoveIt semantic model, kinematics, limits, controller mapping and RViz profile. |
 | `src/arctos_bringup/` | System-level launch files under `launch/` and project runtime settings under `config/`. CMake installs both directories into the package share directory. |
-| `src/arctos_description/` | Robot descriptions, geometry, and alternative model assets installed into the package share directory. |
-| `tests/` | Workspace-level Python tests, currently including motor emulation tests under `integration/`. |
+| `src/arctos_description/` | Robot description, geometry, and visualization assets installed into the package share directory. |
+| `tests/` | Workspace-level Python tests and offline trajectory fixtures. |
 | `scripts/` | Environment activation and entry point, setup, preflight, build, C++ quality and test wrappers, platform updater, and production smoke test. |
 | `.devcontainer/`, `.vscode/` | VS Code Dev Container configuration and workspace editor settings. |
 | `.github/workflows/` | GitHub Actions software validation, production image validation, and publication. |
@@ -83,16 +84,15 @@ Ruff formats Python and checks imports, annotations, and other rules configured 
 
 | Test category | Where it belongs and how it runs |
 | --- | --- |
-| Python unit | Place focused tests in the package’s `test/` directory, using `test_*.py` files and `test_*` functions. The starter tests heartbeat counter behavior and virtual CAN delivery, ordering, and closure. |
-| C++ unit | Place tests under the package’s `test/` directory and register them in CMake. The existing GoogleTest suite validates sequence tracking independently of ROS. |
-| Integration | Put cross-component Python tests in `tests/integration/` and use `@pytest.mark.integration`. The existing suite checks the demonstration driver and emulator’s command encoding and feedback through virtual CAN. |
-| End-to-end | Use the registered `e2e` marker for project-level Python scenarios. The supplied production smoke test is a separate shell script that checks package discovery, Python imports, and heartbeat delivery between the two ROS processes. |
-| Hardware | Mark Python tests that require a physical robot with `@pytest.mark.hardware`. Run them explicitly against a project-approved fixture. Keep hardware-dependent CMake tests out of the default colcon suite because the pytest marker filter does not apply to them. The starter supplies no hardware test fixture or hardware test suite. |
+| Python unit | Place focused tests in the package’s `test/` directory, using `test_*.py` files and `test_*` functions. CAN tests cover in-process delivery, UDP transport and wire-format compatibility. |
+| C++ unit | Place tests under the package’s `test/` directory and register them in CMake. |
+| Integration | Put cross-component Python tests in `tests/integration/` and use `@pytest.mark.integration`. |
+| End-to-end | Use the registered `e2e` marker for project-level Python scenarios. The production smoke test checks the installed robot assets, safe bringup and GenericSystem trajectory feedback. |
+| Hardware | Mark Python tests that require a physical robot with `@pytest.mark.hardware`. Run them explicitly against a project-approved fixture. Keep hardware-dependent CMake tests out of the default colcon suite because the pytest marker filter does not apply to them. |
 
 Pytest discovers tests under `src/` and `tests/` and rejects unregistered markers. Run a specific suite from the Dev Container after building:
 
 ```sh
-launchpad-pytest -m integration
 launchpad-pytest src/arctos_application/test/test_virtual_can.py
 ```
 
@@ -103,7 +103,7 @@ Once your project has hardware tests and a configured fixture, select the Python
 The [GitHub Actions workflow](../.github/workflows/ci.yaml) runs on pull requests, pushes to `main`, and manual dispatch. It cancels superseded runs for the same workflow and ref.
 
 1. **Software gate.** A Linux runner executes `make preflight`, `make setup`, and `make ci`. The workflow uploads available colcon logs and CMake test results for seven days, prints Compose logs on failure, and tears down the development service and its volumes.
-2. **Production validation.** After the software gate, native `amd64` and `arm64` jobs each build the `runtime` target and run `scripts/smoke-test.sh` inside the image. The script verifies that all four starter packages are discoverable, imports `rclpy` and `arctos_application`, and waits for the C++ subscriber to log `Received heartbeat` in simulation.
+2. **Production validation.** After the software gate, native `amd64` and `arm64` jobs each build the `runtime` target and run `scripts/smoke-test.sh` inside the image. The script verifies the installed robot packages and runs the headless GenericSystem joint sweep.
 3. **Publication.** On runs for `main` outside pull request events, each architecture job authenticates with GHCR using `GITHUB_TOKEN` and pushes its validated image under `build-<run-id>-<arch>`. The run ID stays the same across partial reruns, so an architecture job that already passed can contribute its validated image. Once both jobs pass, the publisher combines those images into a multi-architecture manifest and verifies the `sha-<commit>` tag. GHCR receives `main` and `sha-<commit>` tags under `ghcr.io/<lowercase-owner>/<lowercase-repo>`. This step references the validated images directly.
 
 Project maintainers manage Actions and GHCR access for their repository and adapt the smoke test to their deployed application. Pull requests run validation without publishing images. The workflow publishes deployable artifacts. Deployment to a robot is a downstream responsibility.
@@ -116,7 +116,7 @@ Project maintainers manage Actions and GHCR access for their repository and adap
 | `builder` | Installs locked production Python dependencies and ROS build and execution dependencies, then builds a merged ROS install with CMake testing disabled. |
 | `runtime` | Starts from `ros:lyrical-ros-core-resolute`, resolves ROS execution dependencies from project manifests, and copies the builder’s Python environment and installed ROS workspace. It uses installed artifacts without a source checkout or development bind mounts. |
 
-To build and run the starter’s production simulation locally from the host, use the same Docker target as CI and supply the launch command:
+To build and run the ARCTOS production simulation locally from the host, use the same Docker target as CI and supply the launch command:
 
 ```sh
 docker build --target runtime --tag arctos-runtime:local .
@@ -164,7 +164,7 @@ Updating the base image does not merge newer template files into a project creat
 | rosdep cannot resolve a dependency | Check the manifest key, dependency scope, and availability for ROS 2 Lyrical. Fix the declaration or arrange a supported source with the project maintainers, then rerun setup. |
 | ROS cannot find a package, executable, or recently changed asset | Run `make build`, then retry the Make target. For a Bash session opened before the build, run `source /usr/local/bin/launchpad-env.sh` inside the Dev Container to load the new overlay. |
 | CMake reports stale paths or analysis cannot find its database | Run `make build` to regenerate compile commands. For stale artifacts after a toolchain or package change, save any needed logs, run `make clean`, and rebuild. If analysis is short on memory, use `make analyze LAUNCHPAD_ANALYSIS_JOBS=1`. |
-| Hardware mode reports that physical hardware is unconfigured | Use `make sim` to exercise the starter application. For a downstream hardware implementation, confirm that the required interface is visible and up in the application’s Linux network namespace and that the adapter uses the project’s device protocol. |
+| Hardware mode reports that physical hardware is unconfigured | Use `make sim` for motion. For commissioning, check that the explicitly selected SocketCAN interface is visible in the process network namespace and follow the ARCTOS runtime guide. |
 | The production container starts Bash or exits immediately | Supply the explicit `ros2 launch` command shown above. If startup reports a missing overlay, check that the image was built from the `runtime` target and that no mount hides `/workspace/install`. |
 
 ## Attribution

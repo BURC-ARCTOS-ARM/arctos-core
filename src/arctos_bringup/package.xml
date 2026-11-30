@@ -27,8 +27,29 @@
     <exec_depend>launch_ros</exec_depend>
 
     <!-- Constituent application packages -->
-    <exec_depend>arctos_application</exec_depend>
-    <exec_depend>arctos_cpp</exec_depend>
+    <exec_depend>arctos_description</exec_depend>
+    <exec_depend>arctos_moveit_config</exec_depend>
+    <exec_depend>arctos_hardware_interface</exec_depend>
+    <exec_depend>ament_index_python</exec_depend>
+    <exec_depend>xacro</exec_depend>
+    <exec_depend>robot_state_publisher</exec_depend>
+    <exec_depend>controller_manager</exec_depend>
+    <exec_depend>hardware_interface</exec_depend>
+    <exec_depend>joint_state_broadcaster</exec_depend>
+    <exec_depend>joint_trajectory_controller</exec_depend>
+    <exec_depend>moveit_configs_utils</exec_depend>
+    <exec_depend>moveit_ros_move_group</exec_depend>
+    <exec_depend>rviz2</exec_depend>
+    <exec_depend>rclpy</exec_depend>
+    <exec_depend>action_msgs</exec_depend>
+    <exec_depend>builtin_interfaces</exec_depend>
+    <exec_depend>std_msgs</exec_depend>
+
+    <exec_depend>control_msgs</exec_depend>
+    <exec_depend>trajectory_msgs</exec_depend>
+    <exec_depend>sensor_msgs</exec_depend>
+    <exec_depend>controller_manager_msgs</exec_depend>
+    <exec_depend>tf2_ros</exec_depend>
 
     <export>
         <build_type>ament_cmake</build_type>

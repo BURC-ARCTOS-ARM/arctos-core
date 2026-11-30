@@ -1,39 +1,10 @@
-# ARCTOS Robot Description
+# ARCTOS description
 
-This package provides directories for robot descriptions and model assets.
-The starter directories are empty until project maintainers add assets.
+This package installs the six-axis arm and gripper description, meshes, and a
+model viewer. Model assets came from Garrett Sylvia's ARCTOS workspace. The
+incoming package credited Coen Heerink and declared MIT. The Launchpad package
+scaffold declared Apache-2.0.
 
-## Directory structure
-
-| Directory | Contents |
-|-----------|----------|
-| urdf/ | URDF and Xacro descriptions |
-| srdf/ | Semantic robot descriptions |
-| meshes/ | Visual and collision geometry |
-| models/ | Alternative simulation model formats |
-
-## Asset resolution
-
-Robot description assets are installed by colcon into
-the ROS package share directory.
-
-Applications must resolve installed assets using the ROS
-package index rather than hardcoded source directory paths.
-
-Python applications can use:
-
-    from ament_index_python.packages import get_package_share_directory
-
-C++ applications can use:
-
-    ament_index_cpp::get_package_share_directory
-
-## Dependencies
-
-Declare model-processing and visualization dependencies
-in the package.xml of the package that requires them.
-
-Launchpad does not mandate a simulation engine, motion
-planning framework, or robot description format.
-
-Project maintainers supply robot models and their associated configuration.
+Use `ros2 launch arctos_description view_robot.launch.py` to inspect the model
+with manually adjustable joint states. Use `arctos_bringup` for trajectory
+execution. See [runtime and provenance](../../docs/arctos-runtime.md).

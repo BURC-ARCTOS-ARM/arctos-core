@@ -130,7 +130,8 @@ COPY ./src/ /workspace/src/
 # --ignore-src avoids installing packages built locally.
 #
 # Each dependency type is supplied with its own flag.
-RUN rosdep update --rosdistro "${ROS_DISTRO}" \
+RUN apt-get update \
+    && rosdep update --rosdistro "${ROS_DISTRO}" \
     && rosdep install \
         --from-paths /workspace/src \
         --ignore-src \
@@ -235,7 +236,6 @@ COPY --chmod=755 \
 # Project developers should normally leave this unchanged.
 #
 # Example Compose commands:
-#   ["ros2", "run", "arctos_application", "heartbeat"]
 #   ["ros2", "launch", "arctos_bringup", "bringup_launch.py", "mode:=sim"]
 #
 # exec in the entrypoint script allows application processes

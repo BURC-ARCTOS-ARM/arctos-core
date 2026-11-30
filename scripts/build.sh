@@ -22,6 +22,7 @@ printf '%b======================%b\n\n' \
     "${ORANGE}" "${RESET}"
 
 /opt/venv/bin/python "$(command -v colcon)" build \
+    --base-paths src \
     --merge-install \
     --event-handlers console_direct+ \
     --cmake-args \
