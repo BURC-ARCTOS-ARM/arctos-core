@@ -26,6 +26,7 @@ class MotorConfig:
     stall_on_move: bool = False
     reject_enable: bool = False
     silent: bool = False
+    suppress_position: bool = False
     command_replies: bool = True
     completion_replies: bool = True
 
@@ -37,12 +38,14 @@ class MotorConfig:
             or not isinstance(self.startup_delay, (int, float))
             or not math.isfinite(self.startup_delay)
             or self.startup_delay < 0
+            or self.startup_delay > 30
         ):
-            raise ValueError("startup_delay must be finite and nonnegative")
+            raise ValueError("startup_delay must be finite and between 0 and 30 seconds")
         flags = (
             self.stall_on_move,
             self.reject_enable,
             self.silent,
+            self.suppress_position,
             self.command_replies,
             self.completion_replies,
         )
@@ -73,6 +76,11 @@ class MksMotor:
             return MotorState.DISABLED
         return MotorState.MOVING if self.shaft.moving else MotorState.STATIONARY
 
+    @property
+    def ready(self) -> bool:
+        """Whether power-on initialization has completed."""
+        return self._boot_remaining == 0
+
     def advance(self, seconds: float) -> CanFrame | None:
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Expected a finite nonnegative duration")
@@ -86,7 +94,7 @@ class MksMotor:
         return None
 
     def _reply(self, code: Code, value: int) -> CanFrame | None:
-        if not self.config.silent:
+        if not self.config.silent and not (code is Code.POSITION and self.config.suppress_position):
             return encode_response(self.can_id, code, value)
         return None
 

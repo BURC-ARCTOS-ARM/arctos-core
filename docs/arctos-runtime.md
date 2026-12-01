@@ -17,6 +17,11 @@ make build
 make ci
 make sim
 make sim SCENARIO=joint_sweep
+make sim BACKEND=can
+make sim BACKEND=can SCENARIO=joint_sweep
+make sim BACKEND=can SCENARIO=multi_joint_sweep
+make sim BACKEND=can SCENARIO=moveit_sweep
+make sim BACKEND=can RVIZ=1 SCENARIO=joint_sweep
 ```
 
 `make run` uses the same simulation defaults. `make sim SCENARIO=joint_sweep`
@@ -26,13 +31,33 @@ executes one bounded trajectory from measured joint positions and prints
 inspection. Stop it with Ctrl-C. The installed production smoke test runs the
 same scenario headlessly and stops the launch after verification.
 
-Bringup validates mode and backend before starting ROS nodes. Its current
-mapping is `sim → generic_system` and `hardware → socketcan`. It expands one
-URDF for the selected backend. Robot state publisher publishes the description
-for controller manager and publishes TF from joint states. Controller manager
-loads GenericSystem or the production plugin and owns the hardware lifecycle.
-The joint state broadcaster provides feedback, and MoveIt uses
-`/arctos_controller/follow_joint_trajectory` to execute arm plans.
+Bringup validates mode and backend before starting processes. The mappings are
+`sim/mock → GenericSystem`, `sim/can → production plugin + UDP broker + MKS
+emulator`, and `hardware/socketcan → production plugin staged unconfigured`.
+For CAN simulation, launch waits for broker bind readiness, emulator broker
+registration and motor boot completion before starting ROS. The production
+plugin must then confirm every motor's enable acknowledgement, enabled-state
+query and initial encoder position before controller activation. Controllers
+and scenarios start only after the emulator is ready. Individual waits are
+bounded: Xacro expansion is limited to 15 seconds, emulator startup delay to
+30 seconds, registration retries and scenario action waits have deadlines, and
+the controller spawner waits at most 30 seconds. Launch shutdown owns and
+terminates the broker and emulator; unexpected process exit shuts down the
+simulation.
+
+Robot state publisher publishes the selected description and TF from feedback.
+The state broadcaster and MoveIt see the production plugin's encoder-derived
+joint states. `joint_sweep` moves X; `multi_joint_sweep` moves X and A while
+checking other joints remain stationary. `moveit_sweep` asks MoveIt to plan and
+execute a bounded X/A goal through the configured trajectory action. The CAN
+emulator reads motor IDs from that same expanded Xacro. It has no ROS
+dependency. Use `EMULATOR_CONFIG=/path/to/faults.json` to run deterministic
+device fault scenarios, for example `{"2":{"reject_enable":true}}`.
+
+The activation regression is reproduced by starting a CAN simulation with
+motor 2 configured to reject enablement. The plugin reports the affected joint,
+rolls back earlier enabled motors, and returns activation failure. The
+controller spawner then fails and bringup does not execute a trajectory.
 
 Simulation launch sets `ROS_DOMAIN_ID=67` by default and limits discovery to
 localhost. It clears static peers. Use a different `SIM_DOMAIN_ID` for concurrent
@@ -71,10 +96,21 @@ container. Native XQuartz forwarding remains unverified.
 
 ## Verification scope
 
-The installed GenericSystem trajectory and production smoke test have been
-verified on ARM64. Native AMD64 production image validation remains pending.
-Physical mode has been checked offline. Calibration and commissioning are
-required before operating the physical arm.
+The installed GenericSystem trajectory and headless CAN SIL trajectories have
+been verified on ARM64. Native AMD64 production image validation remains
+pending. Physical mode has only been checked offline. Calibration and
+commissioning are required before operating the physical arm.
+
+The production UDP probe measured 200 samples on ARM64: a single position
+transaction had 0.173 ms median, 0.188 ms 95th percentile and 0.249 ms maximum;
+a complete twelve-query, six-motor read had 2.126 ms median, 2.401 ms 95th
+percentile and 3.885 ms maximum. The controller is configured for 100 Hz
+(10 ms). End-to-end CAN trajectories completed with time-evolving feedback;
+the Xvfb RViz joint sweep published joint states at 94.1 Hz and logged six
+controller read overruns, with a 37.4 ms maximum among those overrun samples.
+That run includes container scheduling and visualization load. The values are
+local UDP characterization, not a real-time guarantee or physical CAN timing
+estimate.
 
 ## Physical execution
 
@@ -91,12 +127,14 @@ must separately approve activation, calibration and controller startup.
 
 The six-axis Xacro uses `inverted=false` for all motors. Garrett's older YAML
 uses `true` and carries homing and calibration values outside the current
-plugin's configuration contract. The plugin enables motors on activation and
-can continue after missing feedback. At the current 100 Hz target, serial
-20 ms CAN query timeouts can overrun the loop. Confirm directions, homing,
-offsets, achievable speeds, loop timing, startup, stop and fault response
-before enabling physical hardware. The current trajectory controller acts on
-the arm only. The mock reports gripper jaw states for visualization.
+plugin's configuration contract. Activation now checks enable acknowledgement,
+enabled state and encoder feedback, and attempts verified disable rollback on
+failure. Read timeouts can still retain stale feedback during operation, F5
+acceptance is not confirmed, and disable is not yet verified on ordinary
+shutdown. The current trajectory controller acts on the arm only. The mock
+reports gripper jaw states for visualization; CAN mode does not emulate the
+gripper. Commissioning must establish directions, homing, offsets, speeds,
+loop timing and fault response before physical activation.
 
 ## Provenance and scope
 

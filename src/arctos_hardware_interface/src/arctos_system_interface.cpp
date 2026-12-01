@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "arctos_hardware_interface/mks_can_protocol.hpp"
 #include "arctos_hardware_interface/mks_client.hpp"
@@ -156,27 +157,94 @@ hardware_interface::CallbackReturn ArctosInterface::on_activate(
     }
 
     MksClient client(*can_);
-    for (auto& joint : joints_) {
-        // Energize each motor driver before accepting trajectory commands
-        const auto enable_reply = client.transact(make_enable_frame(joint.motor_id, true),
-                                                  std::chrono::milliseconds{can_timeout_ms_});
-        if (!enable_reply.has_value()) {
-            RCLCPP_WARN(get_logger(), "No enable reply from joint '%s' (CAN ID %u)",
-                        joint.joint_name.c_str(), joint.motor_id);
-        }
-
-        // Read initial position so command matches current physical angle (prevents startup jump)
-        double initial_pos_rad = 0.0;
-        const auto pos_reply = client.transact(make_read_position_frame(joint.motor_id),
-                                               std::chrono::milliseconds{can_timeout_ms_});
-        if (pos_reply.has_value()) {
-            const auto counts = parse_position_reply(*pos_reply);
-            if (counts.has_value()) {
-                initial_pos_rad =
-                    motor_counts_to_joint_rad(*counts, joint.gear_ratio, joint.inverted);
+    std::vector<const JointMotorConfig*> attempted;
+    const auto rollback = [&]() {
+        bool confirmed = true;
+        for (auto it = attempted.rbegin(); it != attempted.rend(); ++it) {
+            const auto& joint = **it;
+            try {
+                const auto reply = client.transact(make_enable_frame(joint.motor_id, false),
+                                                   std::chrono::milliseconds{can_timeout_ms_});
+                const auto acknowledged =
+                    reply ? parse_enable_reply(*reply, joint.motor_id) : std::nullopt;
+                const auto state_reply =
+                    client.transact(make_read_enabled_state_frame(joint.motor_id),
+                                    std::chrono::milliseconds{can_timeout_ms_});
+                const auto disabled = state_reply
+                                          ? parse_enabled_state_reply(*state_reply, joint.motor_id)
+                                          : std::nullopt;
+                if (!acknowledged || !*acknowledged || !disabled || *disabled) {
+                    confirmed = false;
+                    RCLCPP_ERROR(get_logger(),
+                                 "Rollback could not confirm joint '%s' (CAN ID %u) disabled",
+                                 joint.joint_name.c_str(), joint.motor_id);
+                }
+            } catch (const std::exception& error) {
+                confirmed = false;
+                RCLCPP_ERROR(get_logger(), "Rollback failed for joint '%s' (CAN ID %u): %s",
+                             joint.joint_name.c_str(), joint.motor_id, error.what());
             }
         }
+        if (confirmed) {
+            RCLCPP_WARN(get_logger(),
+                        "Activation rollback confirmed all attempted motors disabled");
+        }
+    };
+    std::vector<double> initial_positions;
+    initial_positions.reserve(joints_.size());
+    try {
+        for (auto& joint : joints_) {
+            attempted.push_back(&joint);
+            const auto enable_reply = client.transact(make_enable_frame(joint.motor_id, true),
+                                                      std::chrono::milliseconds{can_timeout_ms_});
+            const auto enabled =
+                enable_reply ? parse_enable_reply(*enable_reply, joint.motor_id) : std::nullopt;
+            if (!enabled || !*enabled) {
+                RCLCPP_ERROR(
+                    get_logger(),
+                    "Activation failed for joint '%s' (CAN ID %u): enable was not accepted",
+                    joint.joint_name.c_str(), joint.motor_id);
+                rollback();
+                return hardware_interface::CallbackReturn::ERROR;
+            }
 
+            const auto state_reply = client.transact(make_read_enabled_state_frame(joint.motor_id),
+                                                     std::chrono::milliseconds{can_timeout_ms_});
+            const auto state_enabled = state_reply
+                                           ? parse_enabled_state_reply(*state_reply, joint.motor_id)
+                                           : std::nullopt;
+            if (!state_enabled || !*state_enabled) {
+                RCLCPP_ERROR(
+                    get_logger(),
+                    "Activation failed for joint '%s' (CAN ID %u): enabled state was not confirmed",
+                    joint.joint_name.c_str(), joint.motor_id);
+                rollback();
+                return hardware_interface::CallbackReturn::ERROR;
+            }
+
+            const auto pos_reply = client.transact(make_read_position_frame(joint.motor_id),
+                                                   std::chrono::milliseconds{can_timeout_ms_});
+            const auto counts = pos_reply ? parse_position_reply(*pos_reply) : std::nullopt;
+            if (!counts) {
+                RCLCPP_ERROR(get_logger(),
+                             "Activation failed for joint '%s' (CAN ID %u): encoder feedback is "
+                             "unavailable or invalid",
+                             joint.joint_name.c_str(), joint.motor_id);
+                rollback();
+                return hardware_interface::CallbackReturn::ERROR;
+            }
+            initial_positions.push_back(
+                motor_counts_to_joint_rad(*counts, joint.gear_ratio, joint.inverted));
+        }
+    } catch (const std::exception& error) {
+        RCLCPP_ERROR(get_logger(), "Activation transaction failed: %s", error.what());
+        rollback();
+        return hardware_interface::CallbackReturn::ERROR;
+    }
+
+    for (size_t index = 0; index < joints_.size(); ++index) {
+        auto& joint = joints_[index];
+        const double initial_pos_rad = initial_positions[index];
         const std::string pos_if = joint.joint_name + "/" + hardware_interface::HW_IF_POSITION;
         const std::string vel_if = joint.joint_name + "/" + hardware_interface::HW_IF_VELOCITY;
         if (has_state(pos_if)) {

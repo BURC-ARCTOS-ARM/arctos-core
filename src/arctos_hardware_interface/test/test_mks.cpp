@@ -33,6 +33,7 @@ TEST(MksProtocol, CharacterizesCommandBytes) {
     EXPECT_EQ(payload(make_enable_frame(1, false)), (std::vector<uint8_t>{0xf3, 0, 0xf4}));
     EXPECT_EQ(payload(make_read_position_frame(1)), (std::vector<uint8_t>{0x31, 0x32}));
     EXPECT_EQ(payload(make_read_speed_frame(2)), (std::vector<uint8_t>{0x32, 0x34}));
+    EXPECT_EQ(payload(make_read_enabled_state_frame(2)), (std::vector<uint8_t>{0x3a, 0x3c}));
     EXPECT_EQ(payload(make_set_zero_frame(1)), (std::vector<uint8_t>{0x92, 0x93}));
     EXPECT_EQ(payload(make_emergency_stop_frame(1)), (std::vector<uint8_t>{0xf7, 1, 0xf9}));
     EXPECT_EQ(payload(make_abs_position_frame(1, 300, 10, -2)),
@@ -41,6 +42,18 @@ TEST(MksProtocol, CharacterizesCommandBytes) {
               (std::vector<uint8_t>{0xf5, 0x0b, 0xb8, 0, 0x7f, 0xff, 0xff, 0x34}));
     EXPECT_EQ(payload(make_abs_position_frame(1, 0, 0, -9000000)),
               (std::vector<uint8_t>{0xf5, 0, 0, 0, 0x80, 0, 1, 0x77}));
+}
+
+TEST(MksProtocol, ParsesEnableAcknowledgementAndEnabledState) {
+    const auto enabled_ack = reply(1, {0xf3, 1});
+    const auto rejected_ack = reply(1, {0xf3, 0});
+    const auto enabled_state = reply(1, {0x3a, 1});
+    EXPECT_EQ(parse_enable_reply(enabled_ack, 1), true);
+    EXPECT_EQ(parse_enable_reply(rejected_ack, 1), false);
+    EXPECT_EQ(parse_enabled_state_reply(enabled_state, 1), true);
+    EXPECT_FALSE(parse_enable_reply(enabled_ack, 2));
+    EXPECT_FALSE(parse_enable_reply(reply(1, {0xf3, 2}), 1));
+    EXPECT_FALSE(parse_enable_reply(reply(1, {0xf3}), 1));
 }
 
 TEST(MksProtocol, CharacterizesSignedDecodingAndValidation) {

@@ -43,6 +43,25 @@ bool matches_mks_reply(const arctos_can::CanFrame& frame, uint32_t can_id, uint8
            (command != kCmdReadSpeed || frame.dlc == 4) && verify_checksum(frame);
 }
 
+namespace {
+std::optional<bool> parse_boolean_status(const arctos_can::CanFrame& frame, uint16_t can_id,
+                                         uint8_t command) {
+    if (frame.arbitration_id != can_id || frame.is_extended_id || frame.dlc != 3 ||
+        frame.data[0] != command || frame.data[1] > 1 || !verify_checksum(frame)) {
+        return std::nullopt;
+    }
+    return frame.data[1] == 1;
+}
+}  // namespace
+
+std::optional<bool> parse_enable_reply(const arctos_can::CanFrame& frame, uint16_t can_id) {
+    return parse_boolean_status(frame, can_id, 0xf3);
+}
+
+std::optional<bool> parse_enabled_state_reply(const arctos_can::CanFrame& frame, uint16_t can_id) {
+    return parse_boolean_status(frame, can_id, 0x3a);
+}
+
 arctos_can::CanFrame make_enable_frame(uint16_t can_id, bool enable) {
     // Layout: [F3, 01|00, checksum]
     arctos_can::CanFrame frame{};
@@ -70,6 +89,15 @@ arctos_can::CanFrame make_read_speed_frame(uint16_t can_id) {
     frame.arbitration_id = can_id;
     frame.dlc = 2;
     frame.data[0] = kCmdReadSpeed;
+    frame.data[1] = compute_checksum(can_id, frame.data.data(), 1);
+    return frame;
+}
+
+arctos_can::CanFrame make_read_enabled_state_frame(uint16_t can_id) {
+    arctos_can::CanFrame frame{};
+    frame.arbitration_id = can_id;
+    frame.dlc = 2;
+    frame.data[0] = 0x3a;
     frame.data[1] = compute_checksum(can_id, frame.data.data(), 1);
     return frame;
 }

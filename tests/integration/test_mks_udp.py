@@ -21,6 +21,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _PROBE = _ROOT / "build/arctos_hardware_interface/mks_udp_probe"
 _LOOPBACK = "127.0.0.1"
 _READ_POSITION = CanFrame(1, bytes.fromhex("31 32"))
+_READ_ENABLED = CanFrame(1, bytes.fromhex("3a 3b"))
 _POSITION_ZERO = CanFrame(1, bytes.fromhex("31 00 00 00 00 00 00 32"))
 _POSITION_MINUS_TWO = CanFrame(1, bytes.fromhex("31 ff ff ff ff ff fe 2b"))
 
@@ -107,6 +108,8 @@ def test_installed_plugin_lifecycle_over_udp() -> None:
     ):
         assert responder.receive(3) == CanFrame(1, bytes.fromhex("f3 01 f5"))
         responder.send(CanFrame(1, bytes.fromhex("f3 01 f5")))
+        assert responder.receive(2) == _READ_ENABLED
+        responder.send(CanFrame(1, bytes.fromhex("3a 01 3c")))
         assert responder.receive(2) == _READ_POSITION
         responder.send(_POSITION_ZERO)
         assert responder.receive(2) == _READ_POSITION
@@ -194,14 +197,42 @@ def test_installed_xacro_can_transport_parameters() -> None:
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("blocked", [False, True], ids=["nominal", "rejected-enable"])
-def test_production_plugin_with_stateful_emulator(tmp_path: Path, blocked: bool) -> None:
+@pytest.mark.parametrize(
+    ("case", "config_value", "expected"),
+    [
+        ("nominal", {"1": {"initial_counts": 4096}}, "TIMING "),
+        ("delayed-ready", {"1": {"initial_counts": 4096, "startup_delay": 0.15}}, "TIMING "),
+        (
+            "rejected-enable",
+            {"1": {"reject_enable": True}},
+            "ACTIVATION_REJECTED_ROLLBACK_CONFIRMED",
+        ),
+        ("partial-enable", {"2": {"reject_enable": True}}, "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED"),
+        ("missing-enable-ack", {"2": {"silent": True}}, "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED"),
+        (
+            "missing-encoder-feedback",
+            {"2": {"suppress_position": True}},
+            "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED",
+        ),
+    ],
+    ids=[
+        "nominal",
+        "delayed-ready",
+        "rejected-enable",
+        "partial-enable",
+        "missing-enable-ack",
+        "missing-encoder-feedback",
+    ],
+)
+def test_production_plugin_with_stateful_emulator(
+    tmp_path: Path, case: str, config_value: dict[str, dict[str, object]], expected: str
+) -> None:
     verify_probe_available()
     share = subprocess.check_output(
         ["ros2", "pkg", "prefix", "--share", "arctos_description"], text=True, timeout=5
     ).strip()
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"1": {"initial_counts": 4096, "reject_enable": blocked}}))
+    config.write_text(json.dumps(config_value))
     with broker() as (_, port):
         urdf = tmp_path / "arctos.urdf"
         urdf.write_bytes(
@@ -229,11 +260,13 @@ def test_production_plugin_with_stateful_emulator(tmp_path: Path, blocked: bool)
             str(config),
         ) as emulator:
             assert line(emulator) == "READY 1 2 3 4 5 6"
-            mode = "emulator-blocked" if blocked else "emulator"
+            mode = "emulator" if expected == "TIMING " else "emulator-blocked"
+            if case in ("partial-enable", "missing-enable-ack", "missing-encoder-feedback"):
+                mode = "emulator-partial"
             with child(str(_PROBE), mode, str(port), str(urdf)) as probe:
                 output = line(probe)
-                if blocked:
-                    assert output == "ENABLE_REJECTED_PLUGIN_ACTIVATED"
+                if expected != "TIMING ":
+                    assert output == expected
                 else:
                     assert output.startswith("TIMING ")
                     print(

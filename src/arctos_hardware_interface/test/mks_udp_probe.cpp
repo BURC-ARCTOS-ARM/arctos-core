@@ -100,7 +100,7 @@ void test_emulator_motion(hardware_interface::SystemInterface& plugin, uint16_t 
     }
     require(intermediate && reached, "Missing intermediate motion or completed position");
     std::vector<double> poll_ms;
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 200; ++i) {
         const auto before = MksClient::Clock::now();
         require(plugin.read(time, period) == return_type::OK, "Six-axis poll failed");
         poll_ms.push_back(
@@ -111,7 +111,7 @@ void test_emulator_motion(hardware_interface::SystemInterface& plugin, uint16_t 
     arctos_can::UdpCanTransport observer({.port = port});
     MksClient client(observer);
     std::vector<double> reference_ms;
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 200; ++i) {
         const auto before = MksClient::Clock::now();
         const auto response = client.transact(make_read_position_frame(1), 1s);
         require(response && parse_position_reply(*response) == 12288,
@@ -121,9 +121,21 @@ void test_emulator_motion(hardware_interface::SystemInterface& plugin, uint16_t 
     }
     std::sort(reference_ms.begin(), reference_ms.end());
     std::sort(poll_ms.begin(), poll_ms.end());
-    std::cout << "TIMING " << (reference_ms[9] + reference_ms[10]) * 0.5 << ' '
-              << reference_ms.back() << ' ' << (poll_ms[9] + poll_ms[10]) * 0.5 << ' '
-              << poll_ms.back() << std::endl;
+    std::cout << "TIMING " << (reference_ms[99] + reference_ms[100]) * 0.5 << ' '
+              << reference_ms[189] << ' ' << reference_ms.back() << ' '
+              << (poll_ms[99] + poll_ms[100]) * 0.5 << ' ' << poll_ms[189] << ' ' << poll_ms.back()
+              << std::endl;
+}
+
+void verify_rollback(uint16_t port, const std::vector<uint16_t>& ids) {
+    arctos_can::UdpCanTransport observer({.port = port});
+    MksClient client(observer);
+    for (const auto id : ids) {
+        const auto response = client.transact(make_read_enabled_state_frame(id), 500ms);
+        const auto message =
+            "Partial activation rollback did not disable CAN ID " + std::to_string(id);
+        require(response && parse_enabled_state_reply(*response, id) == false, message.c_str());
+    }
 }
 
 void test_plugin(const std::string& mode, uint16_t port, const std::string& invalid_parameters) {
@@ -155,7 +167,8 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
     </joint>
   </ros2_control>
 </robot>)";
-    const bool emulator = mode == "emulator" || mode == "emulator-blocked";
+    const bool emulator =
+        mode == "emulator" || mode == "emulator-blocked" || mode == "emulator-partial";
     if (emulator) {
         std::ifstream input(invalid_parameters);
         require(static_cast<bool>(input), "Could not open the emulator test URDF");
@@ -197,12 +210,25 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
         return;
     }
     require(configured == CallbackReturn::SUCCESS, "Plugin failed to register with UDP broker");
-    require(plugin->on_activate(state) == CallbackReturn::SUCCESS, "Activation failed");
+    const auto activation = plugin->on_activate(state);
+    if (mode == "emulator-blocked") {
+        require(activation == CallbackReturn::ERROR,
+                "Production plugin accepted a rejected motor enable");
+        verify_rollback(port, {1});
+        std::cout << "ACTIVATION_REJECTED_ROLLBACK_CONFIRMED" << std::endl;
+    } else if (mode == "emulator-partial") {
+        require(activation == CallbackReturn::ERROR,
+                "Production plugin accepted a partially failed motor startup");
+        verify_rollback(port, {1});
+        std::cout << "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED" << std::endl;
+    } else {
+        require(activation == CallbackReturn::SUCCESS, "Activation failed");
+    }
     const rclcpp::Time time(0);
     const rclcpp::Duration period(0, 0);
-    if (emulator) {
+    if (emulator && mode == "emulator") {
         test_emulator_motion(*plugin, port, mode == "emulator-blocked");
-    } else {
+    } else if (!emulator) {
         require(plugin->read(time, period) == return_type::OK, "Read failed");
         const auto radians_per_count = 2.0 * std::numbers::pi / kEncoderCountsPerRev;
         require(std::abs(plugin->get_state("axis/position") + 2.0 * radians_per_count) < 1e-12,
@@ -236,7 +262,8 @@ int main(int argc, char** argv) {
             test_transaction(port);
         } else {
             require(mode == "plugin" || mode == "invalid" || mode == "unavailable" ||
-                        mode == "emulator" || mode == "emulator-blocked",
+                        mode == "emulator" || mode == "emulator-blocked" ||
+                        mode == "emulator-partial",
                     "Unknown test mode");
             rclcpp::init(0, nullptr);
             test_plugin(mode, port, argc == 4 ? argv[3] : "");

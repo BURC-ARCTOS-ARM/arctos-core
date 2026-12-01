@@ -34,10 +34,11 @@ opening a transport. UDP configuration succeeds only after the broker
 acknowledges registration. A failed configure releases its socket and reports
 an error. Neither path falls back to the other.
 
-The existing launch still defaults to GenericSystem. Its explicit hardware
-mode generates SocketCAN configuration and stages the plugin unconfigured.
-For offline inspection of the future UDP configuration, expand the installed
-Xacro after building:
+The launch defaults to GenericSystem. `make sim BACKEND=can` starts the
+loopback broker and six-motor emulator before launching the production plugin
+with UDP parameters. Hardware mode remains explicitly selected and stages the
+SocketCAN plugin unconfigured. For offline inspection of the UDP configuration,
+expand the installed Xacro after building:
 
 ```sh
 xacro "$(ros2 pkg prefix --share arctos_description)/urdf/arctos.xacro" \
@@ -61,9 +62,12 @@ its status bytes.
 A matching response returns a frame. An elapsed deadline returns an empty
 optional. Invalid parameters or lifecycle state and socket failures propagate
 as exceptions from the communication layer. The plugin catches these at the
-ROS callback boundary, logs them, and returns an error. During deactivation,
-it attempts each disable send even if an earlier send fails. A successful send
-indicates socket acceptance only.
+ROS callback boundary, logs them, and returns an error. Activation requires a
+positive documented F3 acknowledgement, a positive 3A enabled-state reply and
+valid 31 encoder feedback for each motor before setting initial command state.
+If any stage fails, it attempts reverse-order disable and confirms the disabled
+state with F3 and 3A. A failed acknowledgement or state query is logged as
+unconfirmed. During ordinary deactivation, disable remains a best-effort send.
 
 MKS replies have no transaction ID. A late or duplicate reply for a different
 ID or command is ignored. A matching old reply can satisfy a later request
@@ -82,23 +86,30 @@ launchpad-pytest -v tests/integration/test_mks_udp.py
 make test
 ```
 
-The integration test starts a Python broker and scripted responder on
+The plugin integration test starts a Python broker and scripted responder on
 ephemeral loopback ports. It checks the production request bytes, decoded
 feedback, timeout, and Linux UDP socket-error propagation. It loads the
 installed plugin with pluginlib and exercises its UDP configuration and
 one joint's command and feedback paths with predetermined replies. It also
 checks cleanup, reopening and rejection of invalid config or a silent broker.
-The responder has no motor state or dynamics.
+Stateful emulator tests additionally cover accepted startup, nonzero encoder
+synchronization, rejection, partial activation rollback, delayed readiness,
+missing acknowledgements and unavailable encoder feedback. Full stack CAN SIL
+tests live in `tests/integration/test_can_sil_bringup.py`.
 
 The codec tests characterize Garrett's implementation and its wire bytes.
 Physical CAN I/O, motor calibration, firmware conformance, and commissioning
-remain open. Pre-existing production policies to exercise with the forthcoming
-emulator include activation after missing replies, fallback position at
-activation, stale feedback on read timeouts, unconfirmed F5 acceptance,
-duplicate-target suppression, and unconfirmed disable. A local disable send
-failure is now reported, but the driver does not confirm motor disable or roll
-back an interrupted activation. Sequential blocking transactions can still
-overrun the controller update period.
+remain open. The CAN SIL emulator exposed an activation defect: the plugin
+reported activation success when an enable command was rejected and could
+synchronize fallback joint positions without fresh encoder feedback. Activation
+now requires a valid enable acknowledgement, enabled-state query and initial
+encoder reply for every motor; failure triggers reverse-order disable and
+verification. Other production policies needing later fault-injection review
+include stale feedback on read timeouts, unconfirmed F5 motion acceptance,
+duplicate-target suppression and unconfirmed disable on ordinary shutdown.
+Sequential blocking transactions can still overrun the controller update
+period under container and visualization load.
 
-The [stateful emulator](mks-emulator.md) also exercises the installed six-axis
-plugin over UDP while keeping the normal bringup unchanged.
+The [stateful emulator](mks-emulator.md) exercises the installed six-axis
+plugin. [ARCTOS runtime](arctos-runtime.md) documents full CAN SIL bringup,
+trajectory and MoveIt scenarios, along with the measured timing limitations.

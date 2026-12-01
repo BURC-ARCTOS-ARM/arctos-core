@@ -99,6 +99,8 @@ def main() -> None:
     signal.signal(signal.SIGTERM, stop)
     with UdpCanTransport((args.broker_host, args.broker_port), (args.local_host, 0)) as transport:
         bus = MksBus(transport, devices)
+        while not all(device.ready for device in devices):
+            bus.step(0.01)
         print("READY", *ids, flush=True)
         while not stopping:
             bus.step()

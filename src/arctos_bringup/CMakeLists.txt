@@ -11,5 +11,6 @@ install(
 )
 
 install(PROGRAMS scripts/joint_sweep.py DESTINATION lib/${PROJECT_NAME} RENAME joint_sweep)
+install(PROGRAMS scripts/moveit_sweep.py DESTINATION lib/${PROJECT_NAME} RENAME moveit_sweep)
 
 ament_package()

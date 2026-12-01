@@ -58,7 +58,7 @@ class ArctosInterface : public hardware_interface::SystemInterface {
 
     // Enable all motors, read their current positions, and sync commands to avoid startup jumps
     // Parameters: previous_state is the prior lifecycle state
-    // Returns: ERROR on transport failure. Missing replies are tolerated.
+    // Returns: ERROR unless every motor acknowledges enablement and returns valid position state.
     hardware_interface::CallbackReturn on_activate(
         const rclcpp_lifecycle::State& previous_state) override;
 

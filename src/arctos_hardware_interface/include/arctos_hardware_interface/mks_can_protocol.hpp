@@ -31,6 +31,12 @@ bool verify_checksum(const arctos_can::CanFrame& frame);
 // Enforce the reply lengths characterized by the existing position and speed decoders.
 bool matches_mks_reply(const arctos_can::CanFrame& frame, uint32_t can_id, uint8_t command);
 
+// Decode the documented F3 enable/disable acknowledgement (status 0 or 1).
+std::optional<bool> parse_enable_reply(const arctos_can::CanFrame& frame, uint16_t can_id);
+
+// Decode the documented 3A enabled-state query response.
+std::optional<bool> parse_enabled_state_reply(const arctos_can::CanFrame& frame, uint16_t can_id);
+
 // Build command F3 to enable or disable the motor driver
 // Parameters: can_id is the driver ID; enable is true to energize the motor, false to disable
 // Returns: 3-byte CAN frame
@@ -45,6 +51,9 @@ arctos_can::CanFrame make_read_position_frame(uint16_t can_id);
 // Parameters: can_id is the driver ID
 // Returns: 2-byte CAN frame
 arctos_can::CanFrame make_read_speed_frame(uint16_t can_id);
+
+// Build command 3A to query the driver's actual enabled state.
+arctos_can::CanFrame make_read_enabled_state_frame(uint16_t can_id);
 
 // Build command 92 to define the motor's current position as zero
 // Parameters: can_id is the driver ID

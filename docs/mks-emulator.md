@@ -80,7 +80,9 @@ and in 1 through 2047.
 An optional `--config` JSON file supplies overrides keyed by decimal motor ID.
 For example, `{"1":{"initial_counts":4096},"2":{"stall_on_move":true}}`.
 Other settings are `startup_delay` in seconds and the boolean flags
-`reject_enable`, `silent`, `command_replies`, and `completion_replies`.
+`reject_enable`, `silent`, `suppress_position`, `command_replies`, and
+`completion_replies`. A silent device suppresses all traffic; position-only
+suppression exercises activation rollback after successful enablement.
 
 ## Installed production-plugin demonstration
 
@@ -90,18 +92,13 @@ source /usr/local/bin/launchpad-env.sh
 launchpad-pytest -s -v tests/integration/test_mks_udp.py -k 'stateful_emulator or emulator_bus'
 ```
 
-The tests start their own broker and emulator on ephemeral loopback ports.
-They load the installed production plugin and use the active six-axis
-description. In nominal operation, the plugin synchronizes joint position
-to a nonzero encoder, commands a move, observes intermediate velocity and
-position, then reopens after cleanup. The rejected-enable test records a
-production weakness. The plugin reports activation success even though the
-emulated device stays disabled and rejects motion. The production lifecycle
-policy stays in place for later fault testing.
+The isolated plugin tests cover nonzero encoder synchronization, intermediate
+motion feedback, rejected enablement, partial rollback, delayed readiness,
+missing acknowledgement and unavailable position feedback. The controller
+activation defect is corrected. The full launch scenarios and timing summary
+are in the [ARCTOS runtime guide](arctos-runtime.md).
 
-On the verified ARM64 container loopback, 20 samples measured a 0.194 ms
-median and 0.217 ms maximum for one position transaction. The full
-twelve-query, six-motor plugin poll measured 2.158 ms median and 2.440 ms
-maximum. That is about 22% and 24% of the configured 10 ms controller period.
-These local measurements do not establish real-time scheduling or physical
-CAN performance.
+The isolated probe measures 200 position transactions and 200 twelve-query,
+six-motor reads. The full launch also records joint-state publication rate and
+controller-manager overruns. These local ARM64 UDP measurements do not
+establish real-time scheduling or physical CAN performance.

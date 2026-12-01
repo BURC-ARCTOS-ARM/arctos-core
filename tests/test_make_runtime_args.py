@@ -1,0 +1,57 @@
+"""Keep optional ROS launch arguments out of host-side Make commands when unset."""
+
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+_EMPTY_ARGUMENT = re.compile(r"(?:^|\s)[\w]+:=(?=\s|$)")
+
+
+def make_command(*arguments: str) -> str:
+    make = shutil.which("make")
+    if make is None:
+        pytest.skip("Make is required to test runtime argument construction")
+    output = subprocess.check_output([make, "-n", *arguments], cwd=REPO, text=True)
+    return next(line for line in output.splitlines() if "ros2 launch arctos_bringup" in line)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("sim",),
+        ("sim", "SCENARIO=joint_sweep"),
+        ("sim", "BACKEND=can", "SCENARIO=joint_sweep"),
+        ("sim", "BACKEND=can", "SCENARIO=multi_joint_sweep"),
+        ("sim", "BACKEND=can", "SCENARIO=moveit_sweep"),
+    ],
+)
+def test_documented_sim_commands_do_not_emit_empty_launch_arguments(
+    arguments: tuple[str, ...],
+) -> None:
+    command = make_command(*arguments)
+    assert not _EMPTY_ARGUMENT.search(command), command
+    assert "emulator_config:=" not in command
+
+
+def test_explicit_emulator_configuration_is_forwarded() -> None:
+    command = make_command("sim", "BACKEND=can", "EMULATOR_CONFIG=/tmp/motor-faults.json")
+    assert 'emulator_config:="/tmp/motor-faults.json"' in command
+
+
+def test_rviz_flag_sets_display_environment_and_launch_argument() -> None:
+    command = make_command("sim", "RVIZ=1", "RVIZ_DISPLAY=:99")
+    assert 'env DISPLAY=":99"' in command
+    assert "use_rviz:=true" in command
+
+
+def test_hardware_interface_is_omitted_when_unset_and_forwarded_when_set() -> None:
+    default_command = make_command("run-hardware")
+    assert not _EMPTY_ARGUMENT.search(default_command), default_command
+    assert "can_interface:=" not in default_command
+
+    configured_command = make_command("run-hardware", "CAN_INTERFACE=can0")
+    assert 'can_interface:="can0"' in configured_command

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the installed arm trajectory controller on GenericSystem."""
+"""Exercise the installed arm trajectory controller from measured feedback."""
 
 import math
 import time
@@ -45,10 +45,14 @@ def await_result[Result](node: Node, future: Future[Result], failure: str) -> Re
 
 def run(node: Node) -> None:
     positions: dict[str, float] = {}
+    samples: list[dict[str, float]] = []
+    sample_times: list[float] = []
     robot_description = ""
 
     def joint_state(message: JointState) -> None:
         positions.update(zip(message.name, message.position, strict=True))
+        samples.append(dict(positions))
+        sample_times.append(time.monotonic())
 
     def description(message: String) -> None:
         nonlocal robot_description
@@ -77,8 +81,15 @@ def run(node: Node) -> None:
 
     robot = ET.fromstring(robot_description)
     plugins = [plugin.text for plugin in robot.findall("ros2_control/hardware/plugin")]
-    if plugins != ["mock_components/GenericSystem"]:
-        raise RuntimeError(f"Expected only GenericSystem, got {plugins}")
+    expected_backend = node.declare_parameter("expected_backend", "mock").value
+    expected_plugin = (
+        "mock_components/GenericSystem"
+        if expected_backend == "mock"
+        else "arctos_interface/ArctosInterface"
+    )
+    if plugins != [expected_plugin]:
+        raise RuntimeError(f"Expected {expected_plugin}, got {plugins}")
+    scenario = node.declare_parameter("scenario", "joint_sweep").value
 
     if not controller_service.wait_for_service(timeout_sec=_TIMEOUT):
         raise RuntimeError("Controller manager service is unavailable")
@@ -117,6 +128,11 @@ def run(node: Node) -> None:
     initial = [positions[name] for name in _JOINTS]
     target = initial.copy()
     seconds = 3
+    moved = {"X_joint"}
+    if scenario == "multi_joint_sweep":
+        moved.add("A_joint")
+    elif scenario != "joint_sweep":
+        raise RuntimeError(f"Unsupported joint trajectory scenario {scenario!r}")
     for index, name in enumerate(_JOINTS):
         limits = robot.find(f"./joint[@name='{name}']/limit")
         if limits is None:
@@ -124,10 +140,11 @@ def run(node: Node) -> None:
         lower, upper, velocity = (
             float(limits.attrib[key]) for key in ("lower", "upper", "velocity")
         )
-        if name == "X_joint":
-            target[index] += 0.15 if initial[index] + 0.15 <= upper else -0.15
+        if name in moved:
+            delta = 0.15 if name == "X_joint" else 0.10
+            target[index] += delta if initial[index] + delta <= upper else -delta
             if velocity <= 0.0:
-                raise RuntimeError("The base velocity limit must be positive")
+                raise RuntimeError(f"The {name} velocity limit must be positive")
             seconds = max(seconds, math.ceil(2.0 * abs(target[index] - initial[index]) / velocity))
         if not lower <= initial[index] <= upper or not lower <= target[index] <= upper:
             raise RuntimeError(f"The measured or target position for {name} exceeds its limits")
@@ -167,8 +184,32 @@ def run(node: Node) -> None:
         ),
         "Final joint states did not match the trajectory",
     )
+    for index, name in enumerate(_JOINTS):
+        if name in moved:
+            observed_motion = any(
+                min(initial[index], target[index]) + 1e-4
+                < sample.get(name, initial[index])
+                < max(initial[index], target[index]) - 1e-4
+                for sample in samples
+            )
+            if not observed_motion:
+                raise RuntimeError(f"No intermediate feedback was observed for {name}")
+        elif abs(positions[name] - initial[index]) > _TOLERANCE:
+            raise RuntimeError(f"Non-commanded joint {name} moved unexpectedly")
+    label = "Joint sweep passed" if scenario == "joint_sweep" else "Multi-joint sweep passed"
+    if len(sample_times) > 1:
+        frequency = (len(sample_times) - 1) / (sample_times[-1] - sample_times[0])
+        node.get_logger().info(
+            f"Joint-state feedback publication: {len(sample_times)} samples, {frequency:.1f} Hz"
+        )
     node.get_logger().info(
-        f"Joint sweep passed: X_joint {initial[0]:.3f} -> {positions['X_joint']:.3f} rad"
+        label
+        + ": "
+        + ", ".join(
+            f"{name} {initial[i]:.3f} -> {positions[name]:.3f} rad"
+            for i, name in enumerate(_JOINTS)
+            if name in moved
+        )
     )
     listener.unregister()
 

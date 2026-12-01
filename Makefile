@@ -43,11 +43,15 @@ RESET  := \033[0m
 APP_PACKAGE := arctos_bringup
 APP_LAUNCH  := bringup_launch.py
 RVIZ ?= 0
+BACKEND ?= mock
 SCENARIO ?= none
 SIM_DOMAIN_ID ?= 67
 CAN_INTERFACE ?=
+EMULATOR_CONFIG ?=
 RVIZ_DISPLAY ?= host.docker.internal:0
 RVIZ_XAUTHORITY ?= /workspace/.arctos-xauthority
+SIM_OPTIONAL_ARGS = $(if $(strip $(EMULATOR_CONFIG)),emulator_config:="$(EMULATOR_CONFIG)")
+HARDWARE_OPTIONAL_ARGS = $(if $(strip $(CAN_INTERFACE)),can_interface:="$(CAN_INTERFACE)")
 
 
 
@@ -110,7 +114,7 @@ help:
 	@printf '\nRunning the application:\n'
 	@printf '  Launch file: %s/%s\n' "$(APP_PACKAGE)" "$(APP_LAUNCH)"
 	@printf '  make run              Run in simulation mode (same as make sim)\n'
-	@printf '  make sim              Run GenericSystem simulation (options RVIZ=1 SCENARIO=joint_sweep)\n'
+	@printf '  make sim              Run simulation (BACKEND=mock|can, RVIZ=1, SCENARIO=joint_sweep|multi_joint_sweep|moveit_sweep)\n'
 	@printf '  make run-hardware     Stage physical hardware (requires CAN_INTERFACE=<interface>)\n'
 	@printf '\nMaintenance:\n'
 	@printf '  make clean            Remove generated build, install, and log directories\n'
@@ -213,12 +217,12 @@ run: sim
 # Execute against emulated external dependencies.
 sim:
 	@printf '\n%b%s Application (simulation)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
-	@$(RUN) $(RVIZ_ENV) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim use_rviz:=$(if $(filter 1,$(RVIZ)),true,false) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)"
+	@$(RUN) $(RVIZ_ENV) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim backend:="$(BACKEND)" use_rviz:=$(if $(filter 1,$(RVIZ)),true,false) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)" $(SIM_OPTIONAL_ARGS)
 
 # Explicitly opt into physical hardware execution.
 run-hardware:
 	@printf '\n%b%s Application (hardware)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
-	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware can_interface:="$(CAN_INTERFACE)"
+	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware $(HARDWARE_OPTIONAL_ARGS)
 
 # ============================================================
 # Automated testing
