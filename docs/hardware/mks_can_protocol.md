@@ -1,6 +1,6 @@
 # MKS SERVO42D/57D CAN protocol
 
-Source: MKS SERVO42D/57D CAN User Manual V1.0.9 (firmware V1.0.9), retained locally in the incoming snapshot. All values are hex.
+Source: MKS SERVO42D/57D CAN User Manual V1.0.9 (firmware V1.0.9), included in the maintainer's original workspace archive. All values are hex.
 
 ## How a frame works
 

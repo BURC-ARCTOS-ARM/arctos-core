@@ -65,7 +65,15 @@ the standard development container. Docker Desktop routes the X11 connection to
 the host. The cookie file is ignored by Git and Docker builds. Remove it and
 disable network listening when you finish. Successful RViz display also requires
 a working OpenGL/GLX path on the host. The headless launch works independently
-of the display path.
+of the display path. RViz rendering was verified with Xvfb in the ARM64
+container. Native XQuartz forwarding remains unverified.
+
+## Verification scope
+
+The installed GenericSystem trajectory and production smoke test have been
+verified on ARM64. Native AMD64 production image validation remains pending.
+Physical mode has been checked offline. Calibration and commissioning are
+required before operating the physical arm.
 
 ## Physical execution
 
@@ -91,10 +99,6 @@ the arm only. The mock reports gripper jaw states for visualization.
 
 ## Provenance and scope
 
-The [Launchpad C++ lifecycle example](reference/launchpad-cpp/) preserves the
-generic executor owner and execution-mode parser from the retired starter package.
-
-
 The robot assets, configuration, MKS protocol, plugin and trajectory examples
 came from Garrett Sylvia's ARCTOS workspace. The incoming description credits
 Coen Heerink and declares MIT. The hardware and MoveIt packages retain their
@@ -102,13 +106,10 @@ incoming MIT and Apache-2.0 declarations, respectively. Launchpad scaffold
 files retain their existing Apache-2.0 declaration. Confirm source and mesh
 redistribution terms before publication.
 
-The original local snapshot remains at `new_code_for_merge/` and is ignored by
-Git, Docker builds and active Colcon discovery. It contains the three-axis
-`urdf/base_xyz/` variant, single-motor bench launch and configuration, legacy
-controller and MoveIt YAML, and vendor PDFs. Those PDFs remain in the local
-snapshot pending redistribution clearance. The legacy bench launch references
-a missing CAN launch file and uses motor parameters outside the plugin's XML
-contract. Generated artifacts from the snapshot stay out of the active build.
+The maintainer's original workspace ZIP contains the excluded three-axis
+variant, single-motor bench files, superseded controller and MoveIt settings,
+and vendor PDFs. The active workspace uses its own installed assets. Vendor
+PDF redistribution and confirmation of source and mesh licensing remain open.
 
 [Trajectory fixtures](../tests/fixtures/trajectories/) capture Garrett's
 full-range base-joint example and the derived CAN frame listing. The recording

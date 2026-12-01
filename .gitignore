@@ -94,6 +94,5 @@ rosbag2_*/
 docker-compose.override.yml
 compose.override.yaml
 
-# Local incoming snapshot and generated overlays
-/new_code_for_merge/
+# Local RViz display credential
 /.arctos-xauthority

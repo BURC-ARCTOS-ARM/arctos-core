@@ -85,7 +85,7 @@ Ruff formats Python and checks imports, annotations, and other rules configured 
 | Test category | Where it belongs and how it runs |
 | --- | --- |
 | Python unit | Place focused tests in the package’s `test/` directory, using `test_*.py` files and `test_*` functions. CAN tests cover in-process delivery, UDP transport and wire-format compatibility. |
-| C++ unit | Place tests under the package’s `test/` directory and register them in CMake. |
+| C++ unit | Place tests under the package’s `test/` directory and register them in CMake. The active packages currently register zero CMake tests. |
 | Integration | Put cross-component Python tests in `tests/integration/` and use `@pytest.mark.integration`. |
 | End-to-end | Use the registered `e2e` marker for project-level Python scenarios. The production smoke test checks the installed robot assets, safe bringup and GenericSystem trajectory feedback. |
 | Hardware | Mark Python tests that require a physical robot with `@pytest.mark.hardware`. Run them explicitly against a project-approved fixture. Keep hardware-dependent CMake tests out of the default colcon suite because the pytest marker filter does not apply to them. |

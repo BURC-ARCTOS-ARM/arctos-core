@@ -87,6 +87,5 @@ compose.override.yaml
 # Documentation and GitHub metadata
 .github/
 
-# Local snapshot and display credential
-new_code_for_merge/
+# Local RViz display credential
 .arctos-xauthority
