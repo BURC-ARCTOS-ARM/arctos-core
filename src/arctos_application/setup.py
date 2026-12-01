@@ -22,4 +22,7 @@ setup(
     maintainer_email="burobotclub@gmail.com",
     description="ARCTOS Python CAN tooling",
     license="Apache-2.0",
+    entry_points={
+        "console_scripts": ["virtual_can_broker = arctos_application.emulators.can_broker:main"],
+    },
 )

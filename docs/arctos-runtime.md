@@ -7,6 +7,7 @@
 | `arctos_hardware_interface` | MKS protocol codec, Linux SocketCAN and the ros2_control system plugin |
 | `arctos_moveit_config` | SRDF, KDL, joint limits, OMPL selection through bringup, trajectory action mapping and RViz profile |
 | `arctos_application` | Reusable Python CAN interfaces, SocketCAN, in-process virtual CAN, UDP wire codec, transport and broker |
+| `arctos_can` | Device-independent C++ frame type, wire codec and UDP transport |
 
 ## Build and run
 
@@ -116,9 +117,6 @@ full-range base-joint example and the derived CAN frame listing. The recording
 starts near −π rad. Treat both as offline reference data and use the bounded
 joint sweep for the simulation demonstration.
 
-The extension point for CAN-level simulation is the mode-to-backend selection in
-`arctos_bringup`. A future backend can select the production control plugin
-with a portable virtual bus and add emulator lifecycles there. The scenario
-and controllers should keep using the same ROS interfaces. Preserve the
-existing Python wire codec and its golden vectors as the interoperability
-contract for that work.
+The [portable virtual CAN network](virtual-can.md) runs independently of the
+robot stack. The mode-to-backend selection in `arctos_bringup` remains the
+extension point for future CAN-level simulation.
