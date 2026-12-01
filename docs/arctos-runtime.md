@@ -4,10 +4,10 @@
 |---|---|
 | `arctos_bringup` | System launch, ros2_control controller settings and the optional joint sweep |
 | `arctos_description` | Six-axis Xacro model, meshes, gripper and model viewer |
-| `arctos_hardware_interface` | MKS protocol codec, Linux SocketCAN and the ros2_control system plugin |
+| `arctos_hardware_interface` | MKS codec, transaction client and the ros2_control system plugin |
 | `arctos_moveit_config` | SRDF, KDL, joint limits, OMPL selection through bringup, trajectory action mapping and RViz profile |
 | `arctos_application` | Reusable Python CAN interfaces, SocketCAN, in-process virtual CAN, UDP wire codec, transport and broker |
-| `arctos_can` | Device-independent C++ frame type, wire codec and UDP transport |
+| `arctos_can` | Device-independent C++ frame type, wire codec, SocketCAN and UDP transports |
 
 ## Build and run
 
@@ -120,3 +120,6 @@ joint sweep for the simulation demonstration.
 The [portable virtual CAN network](virtual-can.md) runs independently of the
 robot stack. The mode-to-backend selection in `arctos_bringup` remains the
 extension point for future CAN-level simulation.
+
+See [production CAN communication](production-can.md) for plugin configuration,
+transaction semantics and the isolated UDP responder tests.

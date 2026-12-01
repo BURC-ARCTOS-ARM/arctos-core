@@ -8,16 +8,10 @@ namespace {
 constexpr std::uint32_t kExtendedFlag = 0x80000000;
 constexpr std::uint32_t kReservedFlags = 0x60000000;
 constexpr std::uint32_t kExtendedMask = 0x1fffffff;
-constexpr std::uint32_t kStandardMask = 0x7ff;
-
-bool valid(const CanFrame& frame) {
-    return frame.dlc <= frame.data.size() &&
-           frame.arbitration_id <= (frame.is_extended_id ? kExtendedMask : kStandardMask);
-}
 }  // namespace
 
 WireFrame encode_frame(const CanFrame& frame) {
-    if (!valid(frame)) {
+    if (!is_valid_frame(frame)) {
         throw std::invalid_argument("Invalid Classical CAN data frame");
     }
     const auto identifier = frame.arbitration_id | (frame.is_extended_id ? kExtendedFlag : 0);
@@ -41,7 +35,7 @@ std::optional<CanFrame> decode_frame(std::span<const std::uint8_t> datagram) {
     CanFrame frame{.arbitration_id = identifier & kExtendedMask,
                    .dlc = datagram[5],
                    .is_extended_id = (identifier & kExtendedFlag) != 0};
-    if ((identifier & kReservedFlags) != 0 || !valid(frame)) {
+    if ((identifier & kReservedFlags) != 0 || !is_valid_frame(frame)) {
         return std::nullopt;
     }
     std::copy_n(datagram.begin() + 6, frame.dlc, frame.data.begin());

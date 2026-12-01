@@ -106,9 +106,7 @@ restart. The broker implements neither participant expiry nor automatic
 reconnection. There is no authentication, physical arbitration, electrical
 model, or precise bus timing.
 
-`arctos_can::CanFrame` is the proposed shared transport representation. In
-the next work package, adapt Garrett's standard-ID `MksCanFrame` at the MKS
-codec boundary, then have SocketCAN and UDP share the neutral transport
-contract. Keep checksum and reply matching in one MKS layer above the
-selected transport. The production plugin and its existing SocketCAN path
-are unchanged in this work package.
+The [production CAN architecture](production-can.md) uses
+`arctos_can::CanFrame` in both the MKS codec and the transport layer.
+The production plugin can select UDP or SocketCAN explicitly. The stock
+simulation launch still selects GenericSystem.

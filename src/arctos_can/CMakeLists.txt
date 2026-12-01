@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(arctos_can LANGUAGES CXX)
 find_package(ament_cmake REQUIRED)
 
-add_library(arctos_can SHARED src/udp_can.cpp src/wire.cpp)
+add_library(arctos_can SHARED src/socketcan_transport.cpp src/udp_can.cpp src/wire.cpp)
 target_compile_features(arctos_can PUBLIC cxx_std_20)
 set_target_properties(arctos_can PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_options(arctos_can PRIVATE -Wall -Wextra -Wpedantic)

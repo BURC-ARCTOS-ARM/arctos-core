@@ -15,6 +15,13 @@ struct CanFrame {
     bool is_extended_id{};
 };
 
+constexpr bool is_valid_frame(const CanFrame& frame) {
+    return frame.dlc <= frame.data.size() &&
+           frame.arbitration_id <= (frame.is_extended_id ? 0x1fffffffU : 0x7ffU);
+}
+
+// Operations on closed transports throw std::logic_error. I/O failures throw
+// std::system_error. An empty receive means no usable frame before the timeout.
 class CanTransport {
    public:
     virtual ~CanTransport() = default;

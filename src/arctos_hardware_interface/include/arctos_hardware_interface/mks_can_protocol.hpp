@@ -1,8 +1,9 @@
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <optional>
+
+#include "arctos_can/can_transport.hpp"
 
 // MKS SERVO42D/57D CAN frame encoding, decoding, and joint-to-motor unit conversions
 namespace arctos_hardware_interface {
@@ -16,13 +17,6 @@ constexpr int32_t kMaxAbsEncoderCounts = 8388607;
 // Maximum motor speed supported in SR_vFOC mode (RPM)
 constexpr uint16_t kMaxMotorSpeedRpm = 3000;
 
-// Standard 11-bit CAN frame payload for MKS drivers (data[dlc - 1] holds the checksum byte)
-struct MksCanFrame {
-    uint16_t can_id{0};             // Driver CAN ID (1-2047; 0 broadcasts to all drivers)
-    uint8_t dlc{0};                 // Number of valid bytes in data (2-8)
-    std::array<uint8_t, 8> data{};  // Command code, big-endian parameters, and trailing checksum
-};
-
 // Compute the 8-bit MKS checksum: (can_id + sum(data[0..payload_len-1])) & 0xFF
 // Parameters: can_id is the driver ID; data points to payload bytes before the checksum;
 // payload_len is the byte count excluding the checksum
@@ -32,49 +26,52 @@ uint8_t compute_checksum(uint16_t can_id, const uint8_t* data, uint8_t payload_l
 // Validate DLC bounds (2-8) and check that the final byte matches the MKS checksum
 // Parameters: frame is the received or constructed CAN frame
 // Returns: true if the frame length and checksum are valid
-bool verify_checksum(const MksCanFrame& frame);
+bool verify_checksum(const arctos_can::CanFrame& frame);
+
+// Enforce the reply lengths characterized by the existing position and speed decoders.
+bool matches_mks_reply(const arctos_can::CanFrame& frame, uint32_t can_id, uint8_t command);
 
 // Build command F3 to enable or disable the motor driver
 // Parameters: can_id is the driver ID; enable is true to energize the motor, false to disable
 // Returns: 3-byte CAN frame
-MksCanFrame make_enable_frame(uint16_t can_id, bool enable);
+arctos_can::CanFrame make_enable_frame(uint16_t can_id, bool enable);
 
 // Build command 31 to request the driver's accumulated encoder position
 // Parameters: can_id is the driver ID
 // Returns: 2-byte CAN frame
-MksCanFrame make_read_position_frame(uint16_t can_id);
+arctos_can::CanFrame make_read_position_frame(uint16_t can_id);
 
 // Build command 32 to request the driver's current speed in RPM
 // Parameters: can_id is the driver ID
 // Returns: 2-byte CAN frame
-MksCanFrame make_read_speed_frame(uint16_t can_id);
+arctos_can::CanFrame make_read_speed_frame(uint16_t can_id);
 
 // Build command 92 to define the motor's current position as zero
 // Parameters: can_id is the driver ID
 // Returns: 2-byte CAN frame
-MksCanFrame make_set_zero_frame(uint16_t can_id);
+arctos_can::CanFrame make_set_zero_frame(uint16_t can_id);
 
 // Build command F7 (priority mode) to emergency-stop the motor at any current setting
 // Parameters: can_id is the driver ID
 // Returns: 3-byte CAN frame
-MksCanFrame make_emergency_stop_frame(uint16_t can_id);
+arctos_can::CanFrame make_emergency_stop_frame(uint16_t can_id);
 
 // Build command F5 to move to an absolute encoder position
 // Parameters: can_id is the driver ID; speed_rpm is clamped to [0, kMaxMotorSpeedRpm];
 // acceleration is 0-255 (0 disables ramping); target_counts is clamped to +/-kMaxAbsEncoderCounts
 // Returns: 8-byte CAN frame
-MksCanFrame make_abs_position_frame(uint16_t can_id, uint16_t speed_rpm, uint8_t acceleration,
-                                    int32_t target_counts);
+arctos_can::CanFrame make_abs_position_frame(uint16_t can_id, uint16_t speed_rpm,
+                                             uint8_t acceleration, int32_t target_counts);
 
 // Decode a reply to command 31 containing a big-endian signed 48-bit encoder count
 // Parameters: frame is the received CAN frame
 // Returns: signed encoder counts, or std::nullopt if command code, DLC, or checksum is invalid
-std::optional<int64_t> parse_position_reply(const MksCanFrame& frame);
+std::optional<int64_t> parse_position_reply(const arctos_can::CanFrame& frame);
 
 // Decode a reply to command 32 containing a big-endian signed 16-bit motor speed
 // Parameters: frame is the received CAN frame
 // Returns: signed speed in RPM, or std::nullopt if command code, DLC, or checksum is invalid
-std::optional<int16_t> parse_speed_reply(const MksCanFrame& frame);
+std::optional<int16_t> parse_speed_reply(const arctos_can::CanFrame& frame);
 
 // Convert a joint angle in radians to signed motor encoder counts
 // Parameters: joint_pos_rad is the joint angle; gear_ratio is motor revs per joint rev;

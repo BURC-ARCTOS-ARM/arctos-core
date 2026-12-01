@@ -27,19 +27,26 @@ uint8_t compute_checksum(uint16_t can_id, const uint8_t* data, uint8_t payload_l
     return static_cast<uint8_t>(sum & 0xFFu);
 }
 
-bool verify_checksum(const MksCanFrame& frame) {
+bool verify_checksum(const arctos_can::CanFrame& frame) {
     // Every valid MKS frame has at least a command code and a checksum byte
-    if (frame.dlc < 2 || frame.dlc > 8) {
+    if (!arctos_can::is_valid_frame(frame) || frame.is_extended_id || frame.dlc < 2) {
         return false;
     }
-    const uint8_t expected = compute_checksum(frame.can_id, frame.data.data(), frame.dlc - 1);
+    const uint8_t expected = compute_checksum(static_cast<uint16_t>(frame.arbitration_id),
+                                              frame.data.data(), frame.dlc - 1);
     return frame.data[frame.dlc - 1] == expected;
 }
 
-MksCanFrame make_enable_frame(uint16_t can_id, bool enable) {
+bool matches_mks_reply(const arctos_can::CanFrame& frame, uint32_t can_id, uint8_t command) {
+    return frame.arbitration_id == can_id && frame.data[0] == command &&
+           (command != kCmdReadPosition || frame.dlc == 8) &&
+           (command != kCmdReadSpeed || frame.dlc == 4) && verify_checksum(frame);
+}
+
+arctos_can::CanFrame make_enable_frame(uint16_t can_id, bool enable) {
     // Layout: [F3, 01|00, checksum]
-    MksCanFrame frame{};
-    frame.can_id = can_id;
+    arctos_can::CanFrame frame{};
+    frame.arbitration_id = can_id;
     frame.dlc = 3;
     frame.data[0] = kCmdEnable;
     frame.data[1] = enable ? 0x01 : 0x00;
@@ -47,40 +54,40 @@ MksCanFrame make_enable_frame(uint16_t can_id, bool enable) {
     return frame;
 }
 
-MksCanFrame make_read_position_frame(uint16_t can_id) {
+arctos_can::CanFrame make_read_position_frame(uint16_t can_id) {
     // Layout: [31, checksum]
-    MksCanFrame frame{};
-    frame.can_id = can_id;
+    arctos_can::CanFrame frame{};
+    frame.arbitration_id = can_id;
     frame.dlc = 2;
     frame.data[0] = kCmdReadPosition;
     frame.data[1] = compute_checksum(can_id, frame.data.data(), 1);
     return frame;
 }
 
-MksCanFrame make_read_speed_frame(uint16_t can_id) {
+arctos_can::CanFrame make_read_speed_frame(uint16_t can_id) {
     // Layout: [32, checksum]
-    MksCanFrame frame{};
-    frame.can_id = can_id;
+    arctos_can::CanFrame frame{};
+    frame.arbitration_id = can_id;
     frame.dlc = 2;
     frame.data[0] = kCmdReadSpeed;
     frame.data[1] = compute_checksum(can_id, frame.data.data(), 1);
     return frame;
 }
 
-MksCanFrame make_set_zero_frame(uint16_t can_id) {
+arctos_can::CanFrame make_set_zero_frame(uint16_t can_id) {
     // Layout: [92, checksum]
-    MksCanFrame frame{};
-    frame.can_id = can_id;
+    arctos_can::CanFrame frame{};
+    frame.arbitration_id = can_id;
     frame.dlc = 2;
     frame.data[0] = kCmdSetZero;
     frame.data[1] = compute_checksum(can_id, frame.data.data(), 1);
     return frame;
 }
 
-MksCanFrame make_emergency_stop_frame(uint16_t can_id) {
+arctos_can::CanFrame make_emergency_stop_frame(uint16_t can_id) {
     // Layout: [F7, 01, checksum] (01 requests priority stop regardless of current limit)
-    MksCanFrame frame{};
-    frame.can_id = can_id;
+    arctos_can::CanFrame frame{};
+    frame.arbitration_id = can_id;
     frame.dlc = 3;
     frame.data[0] = kCmdEmergencyStop;
     frame.data[1] = 0x01;
@@ -88,8 +95,8 @@ MksCanFrame make_emergency_stop_frame(uint16_t can_id) {
     return frame;
 }
 
-MksCanFrame make_abs_position_frame(uint16_t can_id, uint16_t speed_rpm, uint8_t acceleration,
-                                    int32_t target_counts) {
+arctos_can::CanFrame make_abs_position_frame(uint16_t can_id, uint16_t speed_rpm,
+                                             uint8_t acceleration, int32_t target_counts) {
     // Clamp speed and 24-bit target to protocol limits before packing
     const uint16_t clamped_speed = std::min(speed_rpm, kMaxMotorSpeedRpm);
     const int32_t clamped_counts =
@@ -97,8 +104,8 @@ MksCanFrame make_abs_position_frame(uint16_t can_id, uint16_t speed_rpm, uint8_t
     const uint32_t raw_counts = static_cast<uint32_t>(clamped_counts) & 0xFFFFFFu;
 
     // Layout: [F5, speed_hi, speed_lo, acc, pos_b2, pos_b1, pos_b0, checksum]
-    MksCanFrame frame{};
-    frame.can_id = can_id;
+    arctos_can::CanFrame frame{};
+    frame.arbitration_id = can_id;
     frame.dlc = 8;
     frame.data[0] = kCmdAbsPosition;
     frame.data[1] = static_cast<uint8_t>((clamped_speed >> 8) & 0xFFu);
@@ -111,9 +118,9 @@ MksCanFrame make_abs_position_frame(uint16_t can_id, uint16_t speed_rpm, uint8_t
     return frame;
 }
 
-std::optional<int64_t> parse_position_reply(const MksCanFrame& frame) {
+std::optional<int64_t> parse_position_reply(const arctos_can::CanFrame& frame) {
     // Reply layout: [31, b5, b4, b3, b2, b1, b0, checksum]
-    if (frame.dlc != 8 || frame.data[0] != kCmdReadPosition || !verify_checksum(frame)) {
+    if (!matches_mks_reply(frame, frame.arbitration_id, kCmdReadPosition)) {
         return std::nullopt;
     }
 
@@ -129,9 +136,9 @@ std::optional<int64_t> parse_position_reply(const MksCanFrame& frame) {
     return static_cast<int64_t>(raw);
 }
 
-std::optional<int16_t> parse_speed_reply(const MksCanFrame& frame) {
+std::optional<int16_t> parse_speed_reply(const arctos_can::CanFrame& frame) {
     // Reply layout: [32, speed_hi, speed_lo, checksum]
-    if (frame.dlc != 4 || frame.data[0] != kCmdReadSpeed || !verify_checksum(frame)) {
+    if (!matches_mks_reply(frame, frame.arbitration_id, kCmdReadSpeed)) {
         return std::nullopt;
     }
 

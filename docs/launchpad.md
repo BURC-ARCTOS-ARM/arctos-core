@@ -53,7 +53,8 @@ Run these commands from the repository root. On the host, container-backed recip
 | Path | Responsibility |
 | --- | --- |
 | `src/arctos_application/` | Python CAN interfaces, adapters, virtual bus, broker, wire codec, and tests. |
-| `src/arctos_hardware_interface/` | C++ ros2_control hardware plugin, MKS codec and Linux SocketCAN transport. |
+| `src/arctos_can/` | C++ Classical CAN frame type, wire codec, SocketCAN and UDP transports. |
+| `src/arctos_hardware_interface/` | C++ ros2_control hardware plugin, MKS codec and transaction client. |
 | `src/arctos_moveit_config/` | MoveIt semantic model, kinematics, limits, controller mapping and RViz profile. |
 | `src/arctos_bringup/` | System-level launch files under `launch/` and project runtime settings under `config/`. CMake installs both directories into the package share directory. |
 | `src/arctos_description/` | Robot description, geometry, and visualization assets installed into the package share directory. |
@@ -85,7 +86,7 @@ Ruff formats Python and checks imports, annotations, and other rules configured 
 | Test category | Where it belongs and how it runs |
 | --- | --- |
 | Python unit | Place focused tests in the package’s `test/` directory, using `test_*.py` files and `test_*` functions. CAN tests cover in-process delivery, UDP transport and wire-format compatibility. |
-| C++ unit | Place tests under the package’s `test/` directory and register them in CMake. The active packages currently register zero CMake tests. |
+| C++ unit | Place tests under the package’s `test/` directory and register them in CMake. The CAN and hardware packages register wire, transport, codec, and transaction tests. |
 | Integration | Put cross-component Python tests in `tests/integration/` and use `@pytest.mark.integration`. |
 | End-to-end | Use the registered `e2e` marker for project-level Python scenarios. The production smoke test checks the installed robot assets, safe bringup and GenericSystem trajectory feedback. |
 | Hardware | Mark Python tests that require a physical robot with `@pytest.mark.hardware`. Run them explicitly against a project-approved fixture. Keep hardware-dependent CMake tests out of the default colcon suite because the pytest marker filter does not apply to them. |

@@ -81,7 +81,7 @@ bool register_endpoint(int fd, Milliseconds timeout, unsigned int attempts) {
             send_datagram(fd, std::span(&request, 1));
             while (Clock::now() < deadline) {
                 const auto response = receive_datagram(fd, buffer, deadline);
-                if (!response) {
+                if (!response || Clock::now() >= deadline) {
                     break;
                 }
                 if (response->size() == 1 &&
@@ -150,10 +150,10 @@ std::optional<CanFrame> UdpCanTransport::receive(Milliseconds timeout) {
     check_timeout(timeout);
     const auto deadline = Clock::now() + timeout;
     Datagram buffer{};
-    for (int attempts = 0; timeout.count() == 0 ? attempts < 64 : Clock::now() < deadline;
+    for (unsigned int attempts = 0; timeout.count() == 0 ? attempts < 64 : Clock::now() < deadline;
          ++attempts) {
         const auto datagram = receive_datagram(socket_fd_, buffer, deadline);
-        if (!datagram) {
+        if (!datagram || (timeout.count() != 0 && Clock::now() >= deadline)) {
             break;
         }
         if (auto frame = decode_frame(*datagram)) {

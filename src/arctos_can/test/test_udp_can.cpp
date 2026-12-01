@@ -3,10 +3,13 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <future>
 #include <stdexcept>
 #include <system_error>
 #include <thread>
 
+#include "arctos_can/socketcan_transport.hpp"
 #include "arctos_can/udp_can.hpp"
 #include "arctos_can/wire.hpp"
 
@@ -56,18 +59,32 @@ TEST_F(UdpTransportTest, RetriesRegistersExchangesFramesAndDeregisters) {
             return ::sendto(fd_, bytes.data(), bytes.size(), 0,
                             reinterpret_cast<const sockaddr*>(&peer), size);
         };
-        for (int attempt = 0; attempt < 2; ++attempt) {
-            ASSERT_EQ(read(), 1);
-            ASSERT_EQ(buffer[0], static_cast<std::uint8_t>(MessageType::Register));
-        }
+        ASSERT_EQ(read(), 1);
+        ASSERT_EQ(buffer[0], static_cast<std::uint8_t>(MessageType::Register));
+        const std::array<std::uint8_t, 2> bad{4, 0};
+        ASSERT_EQ(send(bad), 2);
+        ASSERT_EQ(read(), 1);
+        ASSERT_EQ(buffer[0], static_cast<std::uint8_t>(MessageType::Register));
         const std::array<std::uint8_t, 1> ack{4};
         ASSERT_EQ(send(ack), 1);
         ASSERT_EQ(read(), 14);
         const auto decoded = decode_frame(std::span(buffer).first(14));
         ASSERT_TRUE(decoded);
         EXPECT_EQ(encode_frame(*decoded), encode_frame(outgoing));
-        const std::array<std::uint8_t, 2> bad{4, 0};
+        // Drop delayed control bytes, an oversized valid-looking prefix and frames
+        // from a source other than the configured (connected) broker socket.
+        ASSERT_EQ(send(ack), 1);
         ASSERT_EQ(send(bad), 2);
+        const auto unrelated = encode_frame(CanFrame{.arbitration_id = 0x123});
+        std::array<std::uint8_t, 64> oversized{};
+        std::copy(unrelated.begin(), unrelated.end(), oversized.begin());
+        ASSERT_EQ(send(oversized), 64);
+        const int foreign = ::socket(AF_INET, SOCK_DGRAM, 0);
+        ASSERT_GE(foreign, 0);
+        const auto sent = ::sendto(foreign, unrelated.data(), unrelated.size(), 0,
+                                   reinterpret_cast<const sockaddr*>(&peer), size);
+        ::close(foreign);
+        ASSERT_EQ(sent, 14);
         ASSERT_EQ(send(encode_frame(incoming)), 14);
         ASSERT_EQ(read(), 1);
         EXPECT_EQ(buffer[0], static_cast<std::uint8_t>(MessageType::Unregister));
@@ -101,6 +118,45 @@ TEST_F(UdpTransportTest, FailedHandshakeReleasesLocalEndpoint) {
     ASSERT_GE(probe, 0);
     EXPECT_EQ(::bind(probe, reinterpret_cast<const sockaddr*>(&peer), size), 0);
     ::close(probe);
+}
+
+TEST_F(UdpTransportTest, MalformedTrafficCannotExtendReceiveDeadline) {
+    std::promise<void> traffic_started;
+    auto ready = traffic_started.get_future();
+    std::jthread broker([&](const std::stop_token& stop) {
+        sockaddr_in peer{};
+        socklen_t size = sizeof(peer);
+        std::array<std::uint8_t, 1> registration{};
+        ASSERT_EQ(::recvfrom(fd_, registration.data(), registration.size(), 0,
+                             reinterpret_cast<sockaddr*>(&peer), &size),
+                  1);
+        const std::array<std::uint8_t, 1> ack{4};
+        const std::array<std::uint8_t, 2> malformed{3, 0};
+        const auto* destination = reinterpret_cast<const sockaddr*>(&peer);
+        ASSERT_EQ(::sendto(fd_, ack.data(), ack.size(), 0, destination, size), 1);
+        ASSERT_EQ(::sendto(fd_, malformed.data(), malformed.size(), 0, destination, size), 2);
+        traffic_started.set_value();
+        // A finite backstop prevents the test itself from hanging on a regression.
+        const auto stop_by = std::chrono::steady_clock::now() + 2s;
+        while (!stop.stop_requested() && std::chrono::steady_clock::now() < stop_by) {
+            (void)::sendto(fd_, malformed.data(), malformed.size(), MSG_DONTWAIT, destination,
+                           size);
+        }
+    });
+    UdpCanTransport transport(broker_);
+    ASSERT_EQ(ready.wait_for(2s), std::future_status::ready);
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_FALSE(transport.receive(25ms));
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    broker.request_stop();
+    EXPECT_GE(elapsed, 25ms);
+    EXPECT_LT(elapsed, 1s);
+}
+
+TEST(SocketCanTransport, RejectsInvalidAndNonexistentInterfaceOffline) {
+    EXPECT_THROW(SocketCanTransport(""), std::invalid_argument);
+    // Linux interface names cannot contain spaces, so lookup fails before opening a CAN socket.
+    EXPECT_THROW(SocketCanTransport("arctos missing"), std::system_error);
 }
 
 }  // namespace

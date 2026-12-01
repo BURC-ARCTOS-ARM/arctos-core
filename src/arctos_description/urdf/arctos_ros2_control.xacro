@@ -1,8 +1,8 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- ros2_control hardware description for the 6-DOF Arctos arm over SocketCAN or mock hardware -->
-  <xacro:macro name="arctos_ros2_control" params="name can_interface:=can0 use_mock_hardware:=true">
+  <!-- ros2_control hardware description for the 6-DOF Arctos arm over SocketCAN, UDP CAN, or mock hardware -->
+  <xacro:macro name="arctos_ros2_control" params="name can_transport can_interface can_broker_host can_broker_port use_mock_hardware:=true">
     <ros2_control name="${name}" type="system">
 
       <hardware>
@@ -12,8 +12,14 @@
         </xacro:if>
         <xacro:unless value="${use_mock_hardware}">
           <plugin>arctos_interface/ArctosInterface</plugin>
-          <!-- Linux SocketCAN device name (can0 for CANable, vcan0 for virtual CAN testing) -->
-          <param name="can_interface">${can_interface}</param>
+          <param name="can_transport">${can_transport}</param>
+          <xacro:if value="${can_transport == 'socketcan'}">
+            <param name="can_interface">${can_interface}</param>
+          </xacro:if>
+          <xacro:if value="${can_transport == 'udp'}">
+            <param name="can_broker_host">${can_broker_host}</param>
+            <param name="can_broker_port">${can_broker_port}</param>
+          </xacro:if>
           <!-- Per-query reply timeout in milliseconds -->
           <param name="can_timeout_ms">20</param>
           <!-- Fallback motor speed in RPM when no velocity command is provided -->

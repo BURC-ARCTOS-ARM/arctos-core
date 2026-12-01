@@ -1,0 +1,154 @@
+#include <cerrno>
+#include <cmath>
+#include <iostream>
+#include <numbers>
+#include <stdexcept>
+#include <string>
+#include <system_error>
+
+#include "arctos_can/udp_can.hpp"
+#include "arctos_hardware_interface/mks_can_protocol.hpp"
+#include "arctos_hardware_interface/mks_client.hpp"
+#include "hardware_interface/component_parser.hpp"
+#include "hardware_interface/system_interface.hpp"
+#include "pluginlib/class_loader.hpp"
+#include "rclcpp/rclcpp.hpp"
+
+namespace {
+using namespace std::chrono_literals;
+using namespace arctos_hardware_interface;
+using hardware_interface::CallbackReturn;
+using hardware_interface::return_type;
+
+void require(bool condition, const char* message) {
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+void test_transaction(uint16_t port) {
+    arctos_can::UdpCanTransport transport({.port = port});
+    MksClient client(transport);
+    const auto request = make_read_position_frame(1);
+    const auto response = client.transact(request, 2s);
+    require(response && parse_position_reply(*response) == -2, "Invalid decoded UDP feedback");
+    std::cout << "POSITION -2" << std::endl;
+    require(!client.transact(request, 100ms), "Expected a transaction timeout");
+    std::cout << "TIMEOUT" << std::endl;
+
+    // The test harness stops the broker before allowing the next send. Linux reports ICMP
+    // port-unreachable on the connected loopback UDP socket as a transport error.
+    std::string command;
+    require(static_cast<bool>(std::getline(std::cin, command)) && command == "broker stopped",
+            "Missing shutdown handshake");
+    try {
+        (void)client.transact(request, 2s);
+        throw std::runtime_error("Socket failure was reported as a response or timeout");
+    } catch (const std::system_error& error) {
+        require(error.code().value() == ECONNREFUSED, "Unexpected socket failure");
+        std::cout << "TRANSPORT_ERROR" << std::endl;
+    }
+}
+
+void test_plugin(const std::string& mode, uint16_t port, const std::string& invalid_parameters) {
+    const auto transport_parameters = mode == "invalid"
+                                          ? invalid_parameters
+                                          : "<param name='can_transport'>udp</param>"
+                                            "<param name='can_broker_host'>127.0.0.1</param>"
+                                            "<param name='can_broker_port'>" +
+                                                std::to_string(port) + "</param>";
+    const std::string urdf = R"(
+<robot name="udp_probe">
+  <link name="base"/>
+  <link name="tip"/>
+  <joint name="axis" type="continuous"><parent link="base"/><child link="tip"/></joint>
+  <ros2_control name="udp_probe" type="system">
+    <hardware>
+      <plugin>arctos_interface/ArctosInterface</plugin>
+      <param name="can_timeout_ms">1000</param>
+)" + transport_parameters + R"(
+    </hardware>
+    <joint name="axis">
+      <param name="motor_id">1</param>
+      <param name="gear_ratio">1</param>
+      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+      <state_interface name="velocity"/>
+    </joint>
+  </ros2_control>
+</robot>)";
+    const auto info = hardware_interface::parse_control_resources_from_urdf(urdf);
+    pluginlib::ClassLoader<hardware_interface::SystemInterface> loader(
+        "hardware_interface", "hardware_interface::SystemInterface");
+    auto plugin = loader.createUniqueInstance("arctos_interface/ArctosInterface");
+    rclcpp::executors::SingleThreadedExecutor::SharedPtr executor =
+        std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+    hardware_interface::HardwareComponentParams params;
+    params.hardware_info = info.at(0);
+    params.clock = std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME);
+    params.executor = executor;
+    const auto initialized = plugin->init(params);
+    if (mode == "invalid") {
+        require(initialized == CallbackReturn::ERROR, "Accepted conflicting transport parameters");
+        std::cout << "REJECTED" << std::endl;
+        return;
+    }
+    require(initialized == CallbackReturn::SUCCESS, "Plugin rejected valid UDP configuration");
+    (void)plugin->on_export_state_interfaces();
+    (void)plugin->on_export_command_interfaces();
+
+    const rclcpp_lifecycle::State state;
+    const auto configured = plugin->on_configure(state);
+    if (mode == "unavailable") {
+        require(configured == CallbackReturn::ERROR, "Configured without a broker acknowledgement");
+        require(plugin->on_cleanup(state) == CallbackReturn::SUCCESS, "Failed cleanup after error");
+        std::cout << "UNAVAILABLE" << std::endl;
+        return;
+    }
+    require(configured == CallbackReturn::SUCCESS, "Plugin failed to register with UDP broker");
+    require(plugin->on_activate(state) == CallbackReturn::SUCCESS, "Activation failed");
+    const rclcpp::Time time(0);
+    const rclcpp::Duration period(0, 0);
+    require(plugin->read(time, period) == return_type::OK, "Read failed");
+    const auto radians_per_count = 2.0 * std::numbers::pi / kEncoderCountsPerRev;
+    require(std::abs(plugin->get_state("axis/position") + 2.0 * radians_per_count) < 1e-12,
+            "Position state did not reflect the scripted reply");
+    require(std::abs(plugin->get_state("axis/velocity") + 4.0 * std::numbers::pi) < 1e-12,
+            "Velocity state did not reflect the scripted reply");
+    plugin->set_command("axis/position", radians_per_count);
+    require(plugin->write(time, period) == return_type::OK, "Write failed");
+    require(plugin->write(time, period) == return_type::OK, "Repeated write failed");
+    require(plugin->on_deactivate(state) == CallbackReturn::SUCCESS, "Deactivation failed");
+    require(plugin->on_cleanup(state) == CallbackReturn::SUCCESS, "Cleanup failed");
+    require(plugin->read(time, period) == return_type::ERROR, "Closed transport still usable");
+    require(plugin->on_configure(state) == CallbackReturn::SUCCESS, "Reconfiguration failed");
+    require(plugin->on_shutdown(state) == CallbackReturn::SUCCESS, "Shutdown failed");
+    std::cout << "PLUGIN_OK" << std::endl;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 3 || argc > 4) {
+        return 2;
+    }
+    try {
+        const auto number = std::stoi(argv[2]);
+        require(number >= 1 && number <= 65535, "Invalid UDP port");
+        const auto port = static_cast<uint16_t>(number);
+        const std::string mode(argv[1]);
+        if (mode == "transaction") {
+            test_transaction(port);
+        } else {
+            require(mode == "plugin" || mode == "invalid" || mode == "unavailable",
+                    "Unknown test mode");
+            rclcpp::init(0, nullptr);
+            test_plugin(mode, port, argc == 4 ? argv[3] : "");
+            rclcpp::shutdown();
+        }
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}
