@@ -1,10 +1,14 @@
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <numbers>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "arctos_can/udp_can.hpp"
 #include "arctos_hardware_interface/mks_can_protocol.hpp"
@@ -50,6 +54,78 @@ void test_transaction(uint16_t port) {
     }
 }
 
+void test_emulator_motion(hardware_interface::SystemInterface& plugin, uint16_t port,
+                          bool blocked) {
+    // Expected coordinates calculated independently from the active X-axis ratio and
+    // the manual's 16384 counts per turn. The emulator holds motor coordinates only.
+    constexpr double radians_per_count = 2.0 * std::numbers::pi / (16384.0 * 13.5);
+    constexpr double start = 4096.0 * radians_per_count;
+    constexpr double goal = 12288.0 * radians_per_count;
+    require(std::abs(plugin.get_state("X_joint/position") - start) < 1e-9,
+            "Activation failed to synchronize the nonzero encoder");
+    {
+        arctos_can::UdpCanTransport observer({.port = port});
+        MksClient client(observer);
+        const arctos_can::CanFrame read_enable{.arbitration_id = 1, .dlc = 2, .data = {0x3a, 0x3b}};
+        const auto status = client.transact(read_enable, 1s);
+        require(status && status->data[1] == (blocked ? 0 : 1), "Wrong device enable state");
+    }
+
+    const rclcpp::Time time(0);
+    const rclcpp::Duration period(0, 0);
+    plugin.set_command("X_joint/position", goal);
+    require(plugin.write(time, period) == return_type::OK, "Write failed");
+    if (blocked) {
+        require(plugin.read(time, period) == return_type::OK, "Blocked device stopped reporting");
+        require(std::abs(plugin.get_state("X_joint/position") - start) < 1e-9,
+                "Rejected enable allowed motion");
+        std::cout << "ENABLE_REJECTED_PLUGIN_ACTIVATED" << std::endl;
+        return;
+    }
+
+    bool intermediate = false;
+    bool reached = false;
+    const auto deadline = MksClient::Clock::now() + 4s;
+    while (MksClient::Clock::now() < deadline) {
+        require(plugin.read(time, period) == return_type::OK, "Polling failed");
+        const auto position = plugin.get_state("X_joint/position");
+        const auto velocity = plugin.get_state("X_joint/velocity");
+        require(position >= start - 1e-9 && position <= goal + 1e-9,
+                "Unexpected encoder overshoot");
+        intermediate |= position > start + 1e-4 && position < goal - 1e-4 && velocity > 0;
+        if (std::abs(position - goal) < 1e-9 && velocity == 0) {
+            reached = true;
+            break;
+        }
+    }
+    require(intermediate && reached, "Missing intermediate motion or completed position");
+    std::vector<double> poll_ms;
+    for (int i = 0; i < 20; ++i) {
+        const auto before = MksClient::Clock::now();
+        require(plugin.read(time, period) == return_type::OK, "Six-axis poll failed");
+        poll_ms.push_back(
+            std::chrono::duration<double, std::milli>(MksClient::Clock::now() - before).count());
+    }
+    // Join afresh while the plugin is idle. The shared bus also delivers replies to
+    // other participants, and MKS cannot distinguish queued replies with the same ID/code.
+    arctos_can::UdpCanTransport observer({.port = port});
+    MksClient client(observer);
+    std::vector<double> reference_ms;
+    for (int i = 0; i < 20; ++i) {
+        const auto before = MksClient::Clock::now();
+        const auto response = client.transact(make_read_position_frame(1), 1s);
+        require(response && parse_position_reply(*response) == 12288,
+                "Wrong final wire coordinate");
+        reference_ms.push_back(
+            std::chrono::duration<double, std::milli>(MksClient::Clock::now() - before).count());
+    }
+    std::sort(reference_ms.begin(), reference_ms.end());
+    std::sort(poll_ms.begin(), poll_ms.end());
+    std::cout << "TIMING " << (reference_ms[9] + reference_ms[10]) * 0.5 << ' '
+              << reference_ms.back() << ' ' << (poll_ms[9] + poll_ms[10]) * 0.5 << ' '
+              << poll_ms.back() << std::endl;
+}
+
 void test_plugin(const std::string& mode, uint16_t port, const std::string& invalid_parameters) {
     const auto transport_parameters = mode == "invalid"
                                           ? invalid_parameters
@@ -57,7 +133,7 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
                                             "<param name='can_broker_host'>127.0.0.1</param>"
                                             "<param name='can_broker_port'>" +
                                                 std::to_string(port) + "</param>";
-    const std::string urdf = R"(
+    std::string urdf = R"(
 <robot name="udp_probe">
   <link name="base"/>
   <link name="tip"/>
@@ -66,7 +142,8 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
     <hardware>
       <plugin>arctos_interface/ArctosInterface</plugin>
       <param name="can_timeout_ms">1000</param>
-)" + transport_parameters + R"(
+)" + transport_parameters +
+                       R"(
     </hardware>
     <joint name="axis">
       <param name="motor_id">1</param>
@@ -78,7 +155,20 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
     </joint>
   </ros2_control>
 </robot>)";
+    const bool emulator = mode == "emulator" || mode == "emulator-blocked";
+    if (emulator) {
+        std::ifstream input(invalid_parameters);
+        require(static_cast<bool>(input), "Could not open the emulator test URDF");
+        urdf.assign(std::istreambuf_iterator<char>(input), {});
+    }
     const auto info = hardware_interface::parse_control_resources_from_urdf(urdf);
+    if (emulator) {
+        const auto& settings = info.at(0).hardware_parameters;
+        require(info.at(0).joints.size() == 6 && settings.at("can_transport") == "udp" &&
+                    settings.at("can_broker_host") == "127.0.0.1" &&
+                    settings.at("can_broker_port") == std::to_string(port),
+                "Emulator test requires six axes on the specified loopback broker");
+    }
     pluginlib::ClassLoader<hardware_interface::SystemInterface> loader(
         "hardware_interface", "hardware_interface::SystemInterface");
     auto plugin = loader.createUniqueInstance("arctos_interface/ArctosInterface");
@@ -110,15 +200,19 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
     require(plugin->on_activate(state) == CallbackReturn::SUCCESS, "Activation failed");
     const rclcpp::Time time(0);
     const rclcpp::Duration period(0, 0);
-    require(plugin->read(time, period) == return_type::OK, "Read failed");
-    const auto radians_per_count = 2.0 * std::numbers::pi / kEncoderCountsPerRev;
-    require(std::abs(plugin->get_state("axis/position") + 2.0 * radians_per_count) < 1e-12,
-            "Position state did not reflect the scripted reply");
-    require(std::abs(plugin->get_state("axis/velocity") + 4.0 * std::numbers::pi) < 1e-12,
-            "Velocity state did not reflect the scripted reply");
-    plugin->set_command("axis/position", radians_per_count);
-    require(plugin->write(time, period) == return_type::OK, "Write failed");
-    require(plugin->write(time, period) == return_type::OK, "Repeated write failed");
+    if (emulator) {
+        test_emulator_motion(*plugin, port, mode == "emulator-blocked");
+    } else {
+        require(plugin->read(time, period) == return_type::OK, "Read failed");
+        const auto radians_per_count = 2.0 * std::numbers::pi / kEncoderCountsPerRev;
+        require(std::abs(plugin->get_state("axis/position") + 2.0 * radians_per_count) < 1e-12,
+                "Position state did not reflect the scripted reply");
+        require(std::abs(plugin->get_state("axis/velocity") + 4.0 * std::numbers::pi) < 1e-12,
+                "Velocity state did not reflect the scripted reply");
+        plugin->set_command("axis/position", radians_per_count);
+        require(plugin->write(time, period) == return_type::OK, "Write failed");
+        require(plugin->write(time, period) == return_type::OK, "Repeated write failed");
+    }
     require(plugin->on_deactivate(state) == CallbackReturn::SUCCESS, "Deactivation failed");
     require(plugin->on_cleanup(state) == CallbackReturn::SUCCESS, "Cleanup failed");
     require(plugin->read(time, period) == return_type::ERROR, "Closed transport still usable");
@@ -141,7 +235,8 @@ int main(int argc, char** argv) {
         if (mode == "transaction") {
             test_transaction(port);
         } else {
-            require(mode == "plugin" || mode == "invalid" || mode == "unavailable",
+            require(mode == "plugin" || mode == "invalid" || mode == "unavailable" ||
+                        mode == "emulator" || mode == "emulator-blocked",
                     "Unknown test mode");
             rclcpp::init(0, nullptr);
             test_plugin(mode, port, argc == 4 ? argv[3] : "");

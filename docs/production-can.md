@@ -99,3 +99,6 @@ duplicate-target suppression, and unconfirmed disable. A local disable send
 failure is now reported, but the driver does not confirm motor disable or roll
 back an interrupted activation. Sequential blocking transactions can still
 overrun the controller update period.
+
+The [stateful emulator](mks-emulator.md) also exercises the installed six-axis
+plugin over UDP while keeping the normal bringup unchanged.

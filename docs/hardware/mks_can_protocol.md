@@ -1,6 +1,8 @@
 # MKS SERVO42D/57D CAN protocol
 
-Source: MKS SERVO42D/57D CAN User Manual V1.0.9 (firmware V1.0.9), included in the maintainer's original workspace archive. All values are hex.
+Original protocol notes by Garrett Sylvia, targeting firmware V1.0.9.
+Verified subset and corrections below use Makerbase's [CAN User Manual V1.0.9](https://github.com/makerbase-motor/MKS-SERVO42D-57D/blob/34d6940845a5e6b7742238e2ac57401488f90920/User%20Manual/V1.0.9/MKS%20SERVO42%2657D_CAN%20User%20Manual%20V1.0.9.pdf).
+Page numbers refer to that revision. All frame examples are hex.
 
 ## How a frame works
 
@@ -50,7 +52,7 @@ Use cangaroo at 500 kbit/s. The MKS CANable v2.0 needs its slcan firmware for ca
 
 | Step | Send | Effect | Expected reply |
 |---|---|---|---|
-| 1 | `01 31 32` | Read the position (checks the link) | 8 bytes starting `01 31` |
+| 1 | `01 31 32` | Read the position (checks the link) | CAN ID 1, eight payload bytes beginning with `31` |
 | 2 | `01 83 03 E8 6F` | Set current to 1000 mA | `01 83 01 85` |
 | 3 | `01 F3 01 F5` | Enable the motor | `01 F3 01 F5` |
 | 4 | `01 F6 00 3C 02 35` | Spin forward at 60 RPM | `01 F6 01 F8` |
@@ -60,7 +62,7 @@ Use cangaroo at 500 kbit/s. The MKS CANable v2.0 needs its slcan firmware for ca
 | 8 | `01 F5 00 3C 02 00 00 00 34` | Turn back to zero | `01 F5 01 F7`, then `01 F5 02 F8` |
 | 9 | `01 F3 00 F4` | Disable the motor | `01 F3 01 F5` |
 
-To stop at any time, send `01 F7 F8`.
+The documented emergency-stop request is CAN ID 1 with payload `F7 F8` (see §9.2.3).
 
 Step 4, spin at a speed:
 
@@ -210,8 +212,8 @@ Send the same code with speed `0` and target `0`:
 
 | Frame | Effect |
 |---|---|
-| `01 F7 F8` | Emergency stop. Might fail at low current. |
-| `01 F7 01 F9` | Priority emergency stop at any current |
+| `01 F7 F8` | Emergency stop request documented in V1.0.9 §9.2.3. |
+| `01 F7 01 F9` | Legacy variant in Garrett's notes and the production helper. V1.0.9 does not establish priority semantics for it. |
 
 Avoid immediate and emergency stops above 1000 RPM.
 
@@ -360,7 +362,7 @@ The manual advises against changing the factory gains.
 ```
 01 8C 01 01 8F
    │  │  └─ YY 01: also reply when a move finishes (00: don't)
-   │  └─ XX 01: reply to commands (00: never; poll with F1)
+   │  └─ XX 01: immediate command status (00: suppress; F1 remains pollable)
    └─ 8C: reply behavior
 ```
 
@@ -380,10 +382,10 @@ The manual advises against changing the factory gains.
 | `01 32 33` | Speed | int16 RPM |
 | `01 33 34` | Microstep count | int32 |
 | `01 39 3A` | Position error | int32, 51,200 = 360° |
-| `01 F1 F2` | Run state | `01` stopped, `02` accelerating, `03` decelerating, `04` full speed, `05` homing, `06` calibrating |
+| `01 F1 F2` | Run state | `00` query failed, `01` stopped, `02` accelerating, `03` decelerating, `04` full speed, `05` homing, `06` calibrating |
 | `01 3A 3B` | Enabled | `01` yes, `00` no |
 | `01 3E 3F` | Stalled | `01` yes, `00` no |
-| `01 3B 3C` | Homing result | `00` running, `01` done, `02` failed |
+| `01 3B 3C` | Homing results | Two status bytes for single-turn and other zero return. Each uses `00` running, `01` done, `02` failed (§5.1.8). |
 | `01 34 35` | I/O ports | Bit 0 `IN_1`, bit 1 `IN_2`, bit 2 `OUT_1`, bit 3 `OUT_2` |
 | `01 38 39` | Voltage, current | uint16 mV, uint16 mA |
 | `01 40 41` | Versions | Calibration flag, hardware, firmware, bootloader |
@@ -393,7 +395,7 @@ Position reply:
 ```
 01 31 FF FF FF 09 3C 96 0A
    │  └───────┬───────┘
-   │          └─ int48 0xFFFFFF093C96 = −16,155,498 counts ≈ −986 revolutions
+   │          └─ int48 0xFFFFFF093C96 = −16,171,882 counts ≈ −987 revolutions
    └─ 31: position
 ```
 
@@ -473,3 +475,25 @@ On a large bus, repeat step 4 at about 1 ms intervals in case a driver misses it
 | `00 50 02 52` | All drivers go silent (ignore everything but `50`) |
 | `01 50 01 52` | Driver 1 restarts into boot mode |
 | `00 50 03 53` | All drivers leave silent mode |
+
+
+## V1.0.9 conformance of the exercised production path
+
+| Manual | Subject | Production finding |
+|---|---|---|
+| p. 25, Part 4 | Standard ID metadata, DLC up to eight, byte-sum checksum including CAN ID | Agrees for MKS unicast. ID 0 is broadcast and replies are suppressed. The emulator's subset serves unicast only. |
+| p. 27, §§5.1.2–5.1.3 | `31` returns signed 48-bit accumulated counts. `32` returns signed 16-bit RPM. Both requests have DLC 2 and responses have DLC 8 and 4 respectively. | Layouts and scaling agree. The `31` prose and examples disagree on which physical direction increases counts. The emulator uses signed coordinate velocity consistently. Physical direction remains unverified. |
+| pp. 29, 50, 70, §§5.1.7, 5.4.3, 9.2.1 | `3A` enable, `3E` stall and `F1` run status | Emulator implements the three queries. The current automatic startup does not poll them. |
+| p. 71, §9.2.2 | `F3` request DLC 3, argument 0/1, reply DLC 3 with success or failure | Request agrees. Activation does not inspect success status, so a failed enable can still produce ROS activation success. |
+| pp. 68–69, §9.1 and pp. 90–94, §11.4 | `F5` DLC 8, speed 0–3000 RPM, one-byte acceleration and signed three-byte target. Coordinates use 16,384 counts/turn and match `31`. | Serialization, signed target bounds and scaling agree for the commissioned bus FOC profile. Production sends F5 without checking acceptance or asynchronous completion. |
+| pp. 90, 93–94, §11.4 | Zeroing note on p. 90 and power-on-zero fallback on pp. 93–94 | The default profile starts at power-on zero. A configured nonzero start represents an already commissioned coordinate offset. Mandatory fresh zeroing on every power cycle cannot be established from the two passages. |
+| pp. 59–60, §§7.3.5–7.3.6 | `92` sets current coordinate to zero. `91` uses a configured return-to-zero method. | The emulator supports `92`. Active ARCTOS startup sends neither command and the robot description contains no homing configuration. Homing and fresh encoder calibration are outside this commissioned profile. |
+| p. 71, §9.2.3 | `F7` DLC 2, response DLC 3 | Conflicts with the unused production helper's extra `01` byte. Emulator implements the manual form. No production call site requires a change in this work package. |
+| p. 41, §5.2.12 | Reply policy controls immediate and asynchronous status | Production assumes replies for enable and telemetry. The emulator accepts reply settings at composition time. `F1` remains pollable with immediate replies disabled, as documented. Telemetry queries remain pollable as a simulation policy where suppression wording is ambiguous. |
+
+The signed position example above corrects the decimal count. Its original checksum `0A` recalculates correctly. The p. 93 F5 ramped stop example prints nine payload bytes. The p. 92 layout establishes DLC 8. For CAN ID 1 and
+acceleration 2 the payload is `F5 00 00 02 00 00 00 F8`. The p. 90 F5
+±one-turn examples recalculate to `92` and `11` respectively. The p. 41
+reply-mode example prints an oversized FD payload, so only its stated
+response policy is used. These checks establish the software profile
+against the publication. Installed firmware behavior remains unmeasured.

@@ -23,6 +23,9 @@ setup(
     description="ARCTOS Python CAN tooling",
     license="Apache-2.0",
     entry_points={
-        "console_scripts": ["virtual_can_broker = arctos_application.emulators.can_broker:main"],
+        "console_scripts": [
+            "virtual_can_broker = arctos_application.emulators.can_broker:main",
+            "mks_motor_emulator = arctos_application.emulators.mks_bus:main",
+        ],
     },
 )

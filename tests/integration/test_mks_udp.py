@@ -1,5 +1,6 @@
 """Exercise the installed production plugin and MKS client over a real virtual bus."""
 
+import json
 import os
 import select
 import socket
@@ -190,3 +191,104 @@ def test_installed_xacro_can_transport_parameters() -> None:
     assert udp.findtext("param[@name='can_broker_host']") == _LOOPBACK
     assert udp.findtext("param[@name='can_broker_port']") == "29500"
     assert udp.find("param[@name='can_interface']") is None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("blocked", [False, True], ids=["nominal", "rejected-enable"])
+def test_production_plugin_with_stateful_emulator(tmp_path: Path, blocked: bool) -> None:
+    verify_probe_available()
+    share = subprocess.check_output(
+        ["ros2", "pkg", "prefix", "--share", "arctos_description"], text=True, timeout=5
+    ).strip()
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"1": {"initial_counts": 4096, "reject_enable": blocked}}))
+    with broker() as (_, port):
+        urdf = tmp_path / "arctos.urdf"
+        urdf.write_bytes(
+            subprocess.check_output(
+                [
+                    "xacro",
+                    str(Path(share) / "urdf/arctos.xacro"),
+                    "use_mock_hardware:=false",
+                    "can_transport:=udp",
+                    "can_broker_host:=127.0.0.1",
+                    f"can_broker_port:={port}",
+                ],
+                timeout=5,
+            )
+        )
+        with child(
+            sys.executable,
+            "-m",
+            "arctos_application.emulators.mks_bus",
+            "--broker-port",
+            str(port),
+            "--urdf",
+            str(urdf),
+            "--config",
+            str(config),
+        ) as emulator:
+            assert line(emulator) == "READY 1 2 3 4 5 6"
+            mode = "emulator-blocked" if blocked else "emulator"
+            with child(str(_PROBE), mode, str(port), str(urdf)) as probe:
+                output = line(probe)
+                if blocked:
+                    assert output == "ENABLE_REJECTED_PLUGIN_ACTIVATED"
+                else:
+                    assert output.startswith("TIMING ")
+                    print(
+                        f"ARM64 loopback median/max ms (transaction, six-motor poll): {output[7:]}"
+                    )
+                assert line(probe) == "PLUGIN_OK"
+                assert probe.wait(timeout=3) == 0
+
+
+@pytest.mark.integration
+def test_emulator_bus_multimotor_motion_stall_and_silence(tmp_path: Path) -> None:
+    config = tmp_path / "config.json"
+    config.write_text(json.dumps({"2": {"stall_on_move": True}, "3": {"silent": True}}))
+    with (
+        broker() as (_, port),
+        child(
+            sys.executable,
+            "-m",
+            "arctos_application.emulators.mks_bus",
+            "--broker-port",
+            str(port),
+            "--config",
+            str(config),
+            "--motor-id",
+            "1",
+            "--motor-id",
+            "2",
+            "--motor-id",
+            "3",
+        ) as emulator,
+        UdpCanTransport((_LOOPBACK, port)) as client,
+    ):
+        assert line(emulator) == "READY 1 2 3"
+
+        def send(can_id: int, payload: str) -> None:
+            client.send(CanFrame(can_id, bytes.fromhex(payload)))
+
+        send(3, "31 34")
+        send(4, "31 35")
+        send(1, "f3 01 f5")
+        assert client.receive(1) == CanFrame(1, bytes.fromhex("f3 01 f5"))
+        send(2, "f3 01 f6")
+        assert client.receive(1) == CanFrame(2, bytes.fromhex("f3 01 f6"))
+        send(2, "f5 00 3c 00 00 40 00 73")
+        assert client.receive(1) == CanFrame(2, bytes.fromhex("f5 00 f7"))
+        send(2, "3e 40")
+        assert client.receive(1) == CanFrame(2, bytes.fromhex("3e 01 41"))
+        send(2, "31 33")
+        assert client.receive(1) == CanFrame(2, bytes.fromhex("31 00 00 00 00 00 00 33"))
+        send(1, "f5 00 3c 00 00 40 00 72")
+        assert client.receive(1) == CanFrame(1, bytes.fromhex("f5 01 f7"))
+        send(1, "31 32")
+        frame = client.receive(1)
+        assert frame is not None and frame.arbitration_id == 1 and frame.data[0] == 0x31
+        assert 0 <= int.from_bytes(frame.data[1:-1], "big", signed=True) < 16384
+        # The motion completes during a receive with no requests in flight.
+        assert client.receive(2) == CanFrame(1, bytes.fromhex("f5 02 f8"))
+        assert client.receive(0.02) is None
