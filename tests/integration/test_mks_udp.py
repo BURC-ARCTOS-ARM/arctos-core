@@ -118,6 +118,14 @@ def test_installed_plugin_lifecycle_over_udp() -> None:
         responder.send(CanFrame(1, bytes.fromhex("32 ff 88 ba")))
         assert responder.receive(2) == CanFrame(1, bytes.fromhex("f5 01 2c 0a 00 00 01 2e"))
         assert responder.receive(2) == CanFrame(1, bytes.fromhex("f3 00 f4"))
+        responder.send(CanFrame(1, bytes.fromhex("f3 01 f5")))
+        assert responder.receive(2) == _READ_ENABLED
+        responder.send(CanFrame(1, bytes.fromhex("3a 00 3b")))
+        # The probe reopens the transport, then verifies disablement in on_shutdown too.
+        assert responder.receive(2) == CanFrame(1, bytes.fromhex("f3 00 f4"))
+        responder.send(CanFrame(1, bytes.fromhex("f3 01 f5")))
+        assert responder.receive(2) == _READ_ENABLED
+        responder.send(CanFrame(1, bytes.fromhex("3a 00 3b")))
         assert line(probe) == "PLUGIN_OK"
         assert probe.wait(timeout=3) == 0
 
@@ -208,11 +216,31 @@ def test_installed_xacro_can_transport_parameters() -> None:
             "ACTIVATION_REJECTED_ROLLBACK_CONFIRMED",
         ),
         ("partial-enable", {"2": {"reject_enable": True}}, "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED"),
-        ("missing-enable-ack", {"2": {"silent": True}}, "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED"),
+        (
+            "missing-enable-ack",
+            {"2": {"suppress_enable_ack": True}},
+            "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED",
+        ),
         (
             "missing-encoder-feedback",
             {"2": {"suppress_position": True}},
             "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED",
+        ),
+        (
+            "communication-loss-after-motion",
+            {
+                "1": {
+                    "initial_counts": 4096,
+                    "drop_position_responses_after_move": 1,
+                    "silence_after_move_delay": 0.5,
+                }
+            },
+            "FEEDBACK_LOSS_DETECTED_DISABLE_UNCONFIRMED",
+        ),
+        (
+            "mechanical-stall-after-motion",
+            {"1": {"initial_counts": 4096, "stall_on_move": True}},
+            "MOTION_REJECTED_STALL_FEEDBACK_STATIONARY",
         ),
     ],
     ids=[
@@ -222,6 +250,8 @@ def test_installed_xacro_can_transport_parameters() -> None:
         "partial-enable",
         "missing-enable-ack",
         "missing-encoder-feedback",
+        "communication-loss-after-motion",
+        "mechanical-stall-after-motion",
     ],
 )
 def test_production_plugin_with_stateful_emulator(
@@ -263,6 +293,10 @@ def test_production_plugin_with_stateful_emulator(
             mode = "emulator" if expected == "TIMING " else "emulator-blocked"
             if case in ("partial-enable", "missing-enable-ack", "missing-encoder-feedback"):
                 mode = "emulator-partial"
+            elif case == "communication-loss-after-motion":
+                mode = "emulator-feedback-loss"
+            elif case == "mechanical-stall-after-motion":
+                mode = "emulator-stalled"
             with child(str(_PROBE), mode, str(port), str(urdf)) as probe:
                 output = line(probe)
                 if expected != "TIMING ":

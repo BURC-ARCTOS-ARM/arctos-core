@@ -131,6 +131,30 @@ def test_stall_rejected_enable_and_suppressed_responses() -> None:
     assert silent.state is MotorState.DISABLED
 
 
+def test_lost_enable_ack_preserves_enabled_state_and_selective_motion_response_faults() -> None:
+    motor = MksMotor(
+        2,
+        MotorConfig(
+            suppress_enable_ack=True,
+            drop_position_responses_after_move=1,
+            silence_after_move_delay=0.05,
+        ),
+    )
+    assert motor.handle(Command(Code.ENABLE, enable=True)) is None
+    assert motor.state is MotorState.STATIONARY
+    assert motor.handle(Command(Code.ENABLE_STATE)) == CanFrame(2, bytes.fromhex("3a 01 3d"))
+    assert motor.handle(Command(Code.MOVE, speed=60, target=1000)) == CanFrame(
+        2, bytes.fromhex("f5 01 f8")
+    )
+    assert motor.handle(Command(Code.POSITION)) is None
+    motor.advance(0.01)
+    assert motor.handle(Command(Code.POSITION)) is not None
+    motor.advance(0.04)
+    assert motor.handle(Command(Code.POSITION)) is None
+    # Device silence leaves it mechanically moving; silence is a communication fault.
+    assert motor.state is MotorState.MOVING
+
+
 def test_ramped_stop_emergency_stop_and_reply_configuration() -> None:
     motor = MksMotor(1, MotorConfig(completion_replies=False))
     motor.handle(Command(Code.ENABLE, enable=True))

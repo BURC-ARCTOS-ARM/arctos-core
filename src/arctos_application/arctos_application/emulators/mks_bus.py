@@ -89,11 +89,14 @@ def main() -> None:
     except (ValueError, TypeError, OSError, ET.ParseError) as error:
         parser.error(str(error))
 
-    stopping = False
+    stop_after: float | None = None
 
     def stop(_signal: int, _frame: FrameType | None) -> None:
-        nonlocal stopping
-        stopping = True
+        nonlocal stop_after
+        if stop_after is None:
+            # Keep answering queries while ros2_control sends bounded disable
+            # requests during orderly launch shutdown.
+            stop_after = monotonic() + 1.5
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
@@ -102,7 +105,7 @@ def main() -> None:
         while not all(device.ready for device in devices):
             bus.step(0.01)
         print("READY", *ids, flush=True)
-        while not stopping:
+        while stop_after is None or monotonic() < stop_after:
             bus.step()
 
 

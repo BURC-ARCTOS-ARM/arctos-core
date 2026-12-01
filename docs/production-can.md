@@ -105,10 +105,20 @@ synchronize fallback joint positions without fresh encoder feedback. Activation
 now requires a valid enable acknowledgement, enabled-state query and initial
 encoder reply for every motor; failure triggers reverse-order disable and
 verification. Other production policies needing later fault-injection review
-include stale feedback on read timeouts, unconfirmed F5 motion acceptance,
-duplicate-target suppression and unconfirmed disable on ordinary shutdown.
+include transient stale values during the configured feedback tolerance, F5
+motion acceptance not observed by the write path, and duplicate-target
+suppression. Three consecutive missed samples now fault `read()` with a motor
+and channel diagnostic. Deactivation/error/shutdown attempt every configured
+disable and query enabled state; lost acknowledgement with a confirmed `3A=0`
+is distinguished from unknown or still-enabled state.
 Sequential blocking transactions can still overrun the controller update
-period under container and visualization load.
+period under container and visualization load. The protocol description
+documents F5 response status 1 as accepted, 2 as completed, and 0 as rejected.
+The plugin still sends F5 without synchronously waiting for those replies:
+doing so would add sequential blocking to every changed target, and the existing
+transaction client filters unrelated asynchronous replies without correlation
+IDs. The emulator demonstrates rejection via a stationary/stalled state, but
+the production plugin does not yet report that rejection as a write failure.
 
 The [stateful emulator](mks-emulator.md) exercises the installed six-axis
 plugin. [ARCTOS runtime](arctos-runtime.md) documents full CAN SIL bringup,

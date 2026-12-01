@@ -79,10 +79,15 @@ and in 1 through 2047.
 
 An optional `--config` JSON file supplies overrides keyed by decimal motor ID.
 For example, `{"1":{"initial_counts":4096},"2":{"stall_on_move":true}}`.
-Other settings are `startup_delay` in seconds and the boolean flags
-`reject_enable`, `silent`, `suppress_position`, `command_replies`, and
-`completion_replies`. A silent device suppresses all traffic; position-only
-suppression exercises activation rollback after successful enablement.
+Other settings include `startup_delay` in seconds and boolean flags
+`reject_enable`, `suppress_enable_ack`, `silent`, `suppress_position`,
+`stall_on_move`, `command_replies`, and `completion_replies`. For motion fault
+tests, `drop_position_responses_after_move` drops a bounded count of position
+replies after the next accepted move; `silence_after_move_delay` suppresses all
+responses after that many elapsed seconds. A silent device models a broken
+communication path; a stalled device continues answering state queries with
+stationary feedback. These targeted inputs are deterministic fault fixtures,
+not a general scheduling system.
 
 ## Installed production-plugin demonstration
 
@@ -93,10 +98,11 @@ launchpad-pytest -s -v tests/integration/test_mks_udp.py -k 'stateful_emulator o
 ```
 
 The isolated plugin tests cover nonzero encoder synchronization, intermediate
-motion feedback, rejected enablement, partial rollback, delayed readiness,
-missing acknowledgement and unavailable position feedback. The controller
-activation defect is corrected. The full launch scenarios and timing summary
-are in the [ARCTOS runtime guide](arctos-runtime.md).
+motion feedback, rejected enablement, lost enable acknowledgement after
+acceptance, partial rollback, delayed readiness, missing initial encoder
+feedback, transient feedback loss and recovery, sustained communication loss,
+mechanical stall, and verified shutdown disablement. The runtime guide records
+the feedback freshness threshold and full-stack timing measurements.
 
 The isolated probe measures 200 position transactions and 200 twelve-query,
 six-motor reads. The full launch also records joint-state publication rate and

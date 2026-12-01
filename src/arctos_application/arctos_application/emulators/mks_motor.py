@@ -26,7 +26,10 @@ class MotorConfig:
     stall_on_move: bool = False
     reject_enable: bool = False
     silent: bool = False
+    suppress_enable_ack: bool = False
     suppress_position: bool = False
+    drop_position_responses_after_move: int = 0
+    silence_after_move_delay: float | None = None
     command_replies: bool = True
     completion_replies: bool = True
 
@@ -45,12 +48,26 @@ class MotorConfig:
             self.stall_on_move,
             self.reject_enable,
             self.silent,
+            self.suppress_enable_ack,
             self.suppress_position,
             self.command_replies,
             self.completion_replies,
         )
         if any(type(flag) is not bool for flag in flags):
             raise ValueError("Motor fault and reply flags must be booleans")
+        if (
+            type(self.drop_position_responses_after_move) is not int
+            or not 0 <= self.drop_position_responses_after_move <= 100
+        ):
+            raise ValueError("drop_position_responses_after_move must be between 0 and 100")
+        if self.silence_after_move_delay is not None and (
+            isinstance(self.silence_after_move_delay, bool)
+            or not isinstance(self.silence_after_move_delay, (int, float))
+            or not math.isfinite(self.silence_after_move_delay)
+            or self.silence_after_move_delay < 0
+            or self.silence_after_move_delay > 30
+        ):
+            raise ValueError("silence_after_move_delay must be between 0 and 30 seconds")
 
 
 class MksMotor:
@@ -65,6 +82,9 @@ class MksMotor:
         self._boot_remaining = config.startup_delay
         self._enabled = False
         self._stalled = False
+        self._silent = config.silent
+        self._position_drops = 0
+        self._silence_remaining: float | None = None
 
     @property
     def state(self) -> MotorState:
@@ -85,6 +105,11 @@ class MksMotor:
         if not math.isfinite(seconds) or seconds < 0:
             raise ValueError("Expected a finite nonnegative duration")
         self._boot_remaining = max(0.0, self._boot_remaining - seconds)
+        if self._silence_remaining is not None:
+            self._silence_remaining -= seconds
+            if self._silence_remaining <= 0:
+                self._silent = True
+                self._silence_remaining = None
         if (
             self.shaft.advance(seconds)
             and self.config.command_replies
@@ -94,16 +119,19 @@ class MksMotor:
         return None
 
     def _reply(self, code: Code, value: int) -> CanFrame | None:
-        if not self.config.silent and not (code is Code.POSITION and self.config.suppress_position):
+        if not self._silent and not (code is Code.POSITION and self.config.suppress_position):
             return encode_response(self.can_id, code, value)
         return None
 
     def handle(self, command: Command) -> CanFrame | None:
-        if self.state is MotorState.BOOTING or self.config.silent:
+        if self.state is MotorState.BOOTING or self._silent:
             return None
         code = command.code
         match code:
             case Code.POSITION:
+                if self._position_drops > 0:
+                    self._position_drops -= 1
+                    return None
                 signed_counts = round(self.shaft.position - self.zero)
                 return self._reply(code, (signed_counts + (1 << 47)) % (1 << 48) - (1 << 47))
             case Code.SPEED:
@@ -130,6 +158,8 @@ class MksMotor:
             case Code.STOP:
                 self.shaft.stop()
                 success = True
+        if code is Code.ENABLE and self.config.suppress_enable_ack:
+            return None
         return self._reply(code, int(success)) if self.config.command_replies else None
 
     def _move(self, command: Command) -> int:
@@ -144,4 +174,7 @@ class MksMotor:
             self.shaft.stop()
             return 0
         self.shaft.move(self.zero + command.target, command.speed, command.acceleration)
+        self._position_drops = self.config.drop_position_responses_after_move
+        if self.config.silence_after_move_delay is not None:
+            self._silence_remaining = self.config.silence_after_move_delay
         return 1

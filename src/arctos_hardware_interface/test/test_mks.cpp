@@ -35,7 +35,8 @@ TEST(MksProtocol, CharacterizesCommandBytes) {
     EXPECT_EQ(payload(make_read_speed_frame(2)), (std::vector<uint8_t>{0x32, 0x34}));
     EXPECT_EQ(payload(make_read_enabled_state_frame(2)), (std::vector<uint8_t>{0x3a, 0x3c}));
     EXPECT_EQ(payload(make_set_zero_frame(1)), (std::vector<uint8_t>{0x92, 0x93}));
-    EXPECT_EQ(payload(make_emergency_stop_frame(1)), (std::vector<uint8_t>{0xf7, 1, 0xf9}));
+    // Manufacturer manual V1.0.9 §9.2.3: parameterless F7, checksum 01 + F7 = F8.
+    EXPECT_EQ(payload(make_emergency_stop_frame(1)), (std::vector<uint8_t>{0xf7, 0xf8}));
     EXPECT_EQ(payload(make_abs_position_frame(1, 300, 10, -2)),
               (std::vector<uint8_t>{0xf5, 1, 0x2c, 10, 0xff, 0xff, 0xfe, 0x29}));
     EXPECT_EQ(payload(make_abs_position_frame(0x7ff, 65535, 0, 9000000)),

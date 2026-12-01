@@ -58,6 +58,8 @@ hardware_interface::CallbackReturn ArctosInterface::on_init(
         can_timeout_ms_ =
             bounded_integer(get_param_or(info_.hardware_parameters, "can_timeout_ms", "20"), 1,
                             std::numeric_limits<int>::max());
+        feedback_failure_limit_ = static_cast<uint32_t>(bounded_integer(
+            get_param_or(info_.hardware_parameters, "feedback_failure_limit", "3"), 1, 100));
         default_speed_rpm_ = static_cast<uint16_t>(bounded_integer(
             get_param_or(info_.hardware_parameters, "default_speed_rpm", "300"), 0, 65535));
         acceleration_ = static_cast<uint8_t>(
@@ -141,12 +143,18 @@ hardware_interface::CallbackReturn ArctosInterface::on_cleanup(
 
 hardware_interface::CallbackReturn ArctosInterface::on_error(
     const rclcpp_lifecycle::State& previous_state) {
-    return on_cleanup(previous_state);
+    (void)previous_state;
+    const auto disable = disable_all_motors("error");
+    can_.reset();
+    return disable;
 }
 
 hardware_interface::CallbackReturn ArctosInterface::on_shutdown(
     const rclcpp_lifecycle::State& previous_state) {
-    return on_cleanup(previous_state);
+    (void)previous_state;
+    const auto disable = disable_all_motors("shutdown");
+    can_.reset();
+    return disable;
 }
 
 hardware_interface::CallbackReturn ArctosInterface::on_activate(
@@ -173,11 +181,19 @@ hardware_interface::CallbackReturn ArctosInterface::on_activate(
                 const auto disabled = state_reply
                                           ? parse_enabled_state_reply(*state_reply, joint.motor_id)
                                           : std::nullopt;
-                if (!acknowledged || !*acknowledged || !disabled || *disabled) {
+                if (!disabled || *disabled) {
                     confirmed = false;
                     RCLCPP_ERROR(get_logger(),
-                                 "Rollback could not confirm joint '%s' (CAN ID %u) disabled",
-                                 joint.joint_name.c_str(), joint.motor_id);
+                                 "Rollback could not confirm joint '%s' (CAN ID %u) disabled; "
+                                 "device state is unknown or still enabled (disable ack: %s)",
+                                 joint.joint_name.c_str(), joint.motor_id,
+                                 acknowledged ? (*acknowledged ? "accepted" : "rejected")
+                                              : "missing/invalid");
+                } else if (!acknowledged || !*acknowledged) {
+                    RCLCPP_WARN(get_logger(),
+                                "Disable acknowledgement for joint '%s' (CAN ID %u) was "
+                                "unavailable, but enabled-state query confirms disabled",
+                                joint.joint_name.c_str(), joint.motor_id);
                 }
             } catch (const std::exception& error) {
                 confirmed = false;
@@ -245,6 +261,8 @@ hardware_interface::CallbackReturn ArctosInterface::on_activate(
     for (size_t index = 0; index < joints_.size(); ++index) {
         auto& joint = joints_[index];
         const double initial_pos_rad = initial_positions[index];
+        joint.position_missed_reads = 0;
+        joint.speed_missed_reads = 0;
         const std::string pos_if = joint.joint_name + "/" + hardware_interface::HW_IF_POSITION;
         const std::string vel_if = joint.joint_name + "/" + hardware_interface::HW_IF_VELOCITY;
         if (has_state(pos_if)) {
@@ -273,16 +291,43 @@ hardware_interface::CallbackReturn ArctosInterface::on_activate(
 
 hardware_interface::CallbackReturn ArctosInterface::on_deactivate(
     const rclcpp_lifecycle::State& /*previous_state*/) {
+    return disable_all_motors("deactivation");
+}
+
+hardware_interface::CallbackReturn ArctosInterface::disable_all_motors(
+    const char* lifecycle_event) {
     if (!can_) {
         return hardware_interface::CallbackReturn::SUCCESS;
     }
+    MksClient client(*can_);
     auto result = hardware_interface::CallbackReturn::SUCCESS;
     for (const auto& joint : joints_) {
         try {
-            can_->send(make_enable_frame(joint.motor_id, false));
+            const auto ack = client.transact(make_enable_frame(joint.motor_id, false),
+                                             std::chrono::milliseconds{can_timeout_ms_});
+            const auto accepted = ack ? parse_enable_reply(*ack, joint.motor_id) : std::nullopt;
+            const auto state = client.transact(make_read_enabled_state_frame(joint.motor_id),
+                                               std::chrono::milliseconds{can_timeout_ms_});
+            const auto enabled =
+                state ? parse_enabled_state_reply(*state, joint.motor_id) : std::nullopt;
+            if (!enabled || *enabled) {
+                RCLCPP_ERROR(get_logger(),
+                             "Could not confirm joint '%s' (CAN ID %u) disabled during %s; "
+                             "state is unknown or still enabled (disable ack: %s)",
+                             joint.joint_name.c_str(), joint.motor_id, lifecycle_event,
+                             accepted ? (*accepted ? "accepted" : "rejected") : "missing/invalid");
+                result = hardware_interface::CallbackReturn::ERROR;
+            } else if (!accepted || !*accepted) {
+                RCLCPP_WARN(get_logger(),
+                            "Disable acknowledgement for joint '%s' (CAN ID %u) was "
+                            "unavailable during %s, but device state confirms disabled",
+                            joint.joint_name.c_str(), joint.motor_id, lifecycle_event);
+            }
         } catch (const std::exception& error) {
-            RCLCPP_ERROR(get_logger(), "Failed to send disable for '%s': %s",
-                         joint.joint_name.c_str(), error.what());
+            RCLCPP_ERROR(get_logger(),
+                         "Disable verification failed for '%s' (CAN ID %u) during "
+                         "%s: %s",
+                         joint.joint_name.c_str(), joint.motor_id, lifecycle_event, error.what());
             result = hardware_interface::CallbackReturn::ERROR;
         }
     }
@@ -296,33 +341,83 @@ hardware_interface::return_type ArctosInterface::read(const rclcpp::Time& /*time
     }
 
     MksClient client(*can_);
-    for (const auto& joint : joints_) {
+    auto record_miss = [&](const JointMotorConfig& joint, const char* channel, uint32_t& missed,
+                           const char* reason) {
+        ++missed;
+        if (missed == 1) {
+            RCLCPP_WARN(get_logger(), "%s feedback is stale for joint '%s' (CAN ID %u): %s",
+                        channel, joint.joint_name.c_str(), joint.motor_id, reason);
+        }
+        if (missed >= feedback_failure_limit_) {
+            RCLCPP_ERROR(get_logger(),
+                         "%s feedback failure threshold reached for joint '%s' (CAN ID %u): "
+                         "%u consecutive missed reads",
+                         channel, joint.joint_name.c_str(), joint.motor_id, missed);
+            return false;
+        }
+        return true;
+    };
+
+    for (auto& joint : joints_) {
         const std::string pos_if = joint.joint_name + "/" + hardware_interface::HW_IF_POSITION;
         const std::string vel_if = joint.joint_name + "/" + hardware_interface::HW_IF_VELOCITY;
 
         // Query accumulated encoder position (command 31)
         if (has_state(pos_if)) {
-            const auto reply = client.transact(make_read_position_frame(joint.motor_id),
-                                               std::chrono::milliseconds{can_timeout_ms_});
-            if (reply.has_value()) {
-                const auto counts = parse_position_reply(*reply);
-                if (counts.has_value()) {
-                    set_state(pos_if,
-                              motor_counts_to_joint_rad(*counts, joint.gear_ratio, joint.inverted));
+            std::optional<arctos_can::CanFrame> reply;
+            try {
+                reply = client.transact(make_read_position_frame(joint.motor_id),
+                                        std::chrono::milliseconds{can_timeout_ms_});
+            } catch (const std::exception& error) {
+                RCLCPP_ERROR(get_logger(),
+                             "Position transport failed for joint '%s' (CAN ID %u): %s",
+                             joint.joint_name.c_str(), joint.motor_id, error.what());
+                return hardware_interface::return_type::ERROR;
+            }
+            const auto counts = reply ? parse_position_reply(*reply) : std::nullopt;
+            if (!counts) {
+                if (!record_miss(joint, "Position", joint.position_missed_reads,
+                                 reply ? "malformed or invalid response" : "response timed out")) {
+                    return hardware_interface::return_type::ERROR;
                 }
+            } else {
+                if (joint.position_missed_reads > 0) {
+                    RCLCPP_INFO(get_logger(),
+                                "Position feedback recovered for joint '%s' (CAN ID %u)",
+                                joint.joint_name.c_str(), joint.motor_id);
+                }
+                joint.position_missed_reads = 0;
+                set_state(pos_if,
+                          motor_counts_to_joint_rad(*counts, joint.gear_ratio, joint.inverted));
             }
         }
 
         // Query motor speed in RPM (command 32)
         if (has_state(vel_if)) {
-            const auto reply = client.transact(make_read_speed_frame(joint.motor_id),
-                                               std::chrono::milliseconds{can_timeout_ms_});
-            if (reply.has_value()) {
-                const auto rpm = parse_speed_reply(*reply);
-                if (rpm.has_value()) {
-                    set_state(vel_if,
-                              motor_rpm_to_joint_rad_s(*rpm, joint.gear_ratio, joint.inverted));
+            std::optional<arctos_can::CanFrame> reply;
+            try {
+                reply = client.transact(make_read_speed_frame(joint.motor_id),
+                                        std::chrono::milliseconds{can_timeout_ms_});
+            } catch (const std::exception& error) {
+                RCLCPP_ERROR(get_logger(),
+                             "Velocity transport failed for joint '%s' (CAN ID %u): %s",
+                             joint.joint_name.c_str(), joint.motor_id, error.what());
+                return hardware_interface::return_type::ERROR;
+            }
+            const auto rpm = reply ? parse_speed_reply(*reply) : std::nullopt;
+            if (!rpm) {
+                if (!record_miss(joint, "Velocity", joint.speed_missed_reads,
+                                 reply ? "malformed or invalid response" : "response timed out")) {
+                    return hardware_interface::return_type::ERROR;
                 }
+            } else {
+                if (joint.speed_missed_reads > 0) {
+                    RCLCPP_INFO(get_logger(),
+                                "Velocity feedback recovered for joint '%s' (CAN ID %u)",
+                                joint.joint_name.c_str(), joint.motor_id);
+                }
+                joint.speed_missed_reads = 0;
+                set_state(vel_if, motor_rpm_to_joint_rad_s(*rpm, joint.gear_ratio, joint.inverted));
             }
         }
     }

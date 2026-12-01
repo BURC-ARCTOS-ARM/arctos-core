@@ -75,9 +75,17 @@ LAUNCHPAD_ANALYSIS_JOBS ?= 2
 
 ifeq ($(LAUNCHPAD_ENV),development)
     RUN := /usr/local/bin/liftoff
+    RUN_APP := /usr/local/bin/liftoff
     IN_CONTAINER := true
 else
     RUN := docker compose exec -T dev /usr/local/bin/liftoff
+    # Keep a container TTY for interactive application targets so Ctrl+C reaches
+    # ros2 launch. Noninteractive CI still uses -T and does not allocate a TTY.
+    ifneq ($(shell test -t 0 && printf tty),tty)
+        RUN_APP := docker compose exec -T dev /usr/local/bin/liftoff
+    else
+        RUN_APP := docker compose exec dev /usr/local/bin/liftoff
+    endif
     IN_CONTAINER := false
 endif
 
@@ -217,12 +225,12 @@ run: sim
 # Execute against emulated external dependencies.
 sim:
 	@printf '\n%b%s Application (simulation)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
-	@$(RUN) $(RVIZ_ENV) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim backend:="$(BACKEND)" use_rviz:=$(if $(filter 1,$(RVIZ)),true,false) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)" $(SIM_OPTIONAL_ARGS)
+	@$(RUN_APP) $(RVIZ_ENV) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim backend:="$(BACKEND)" use_rviz:=$(if $(filter 1,$(RVIZ)),true,false) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)" $(SIM_OPTIONAL_ARGS)
 
 # Explicitly opt into physical hardware execution.
 run-hardware:
 	@printf '\n%b%s Application (hardware)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
-	@$(RUN) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware $(HARDWARE_OPTIONAL_ARGS)
+	@$(RUN_APP) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware $(HARDWARE_OPTIONAL_ARGS)
 
 # ============================================================
 # Automated testing

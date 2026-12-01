@@ -113,13 +113,12 @@ arctos_can::CanFrame make_set_zero_frame(uint16_t can_id) {
 }
 
 arctos_can::CanFrame make_emergency_stop_frame(uint16_t can_id) {
-    // Layout: [F7, 01, checksum] (01 requests priority stop regardless of current limit)
+    // Makerbase SERVO42D/57D CAN User Manual V1.0.9 §9.2.3: F7 has no parameters.
     arctos_can::CanFrame frame{};
     frame.arbitration_id = can_id;
-    frame.dlc = 3;
+    frame.dlc = 2;
     frame.data[0] = kCmdEmergencyStop;
-    frame.data[1] = 0x01;
-    frame.data[2] = compute_checksum(can_id, frame.data.data(), 2);
+    frame.data[1] = compute_checksum(can_id, frame.data.data(), 1);
     return frame;
 }
 

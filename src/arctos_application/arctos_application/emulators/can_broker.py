@@ -6,6 +6,7 @@ import select
 import signal
 import socket
 from contextlib import suppress
+from time import monotonic
 from types import FrameType, TracebackType
 from typing import Self
 
@@ -84,18 +85,21 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1", help="IPv4 bind address")
     parser.add_argument("--port", type=int, default=29500, help="UDP port (0 for ephemeral)")
     args = parser.parse_args()
-    stopping = False
+    stop_after: float | None = None
 
     def stop(signum: int, frame: FrameType | None) -> None:
-        nonlocal stopping
-        stopping = True
+        nonlocal stop_after
+        if stop_after is None:
+            # Keep the bus available briefly while ros2_control performs its
+            # bounded disable-and-verify lifecycle callback.
+            stop_after = monotonic() + 1.5
 
     with VirtualCanBroker((args.host, args.port)) as broker:
         signal.signal(signal.SIGINT, stop)
         signal.signal(signal.SIGTERM, stop)
         host, port = broker.address
         print(f"READY {host} {port}", flush=True)
-        while not stopping:
+        while stop_after is None or monotonic() < stop_after:
             broker.step(0.1)
 
 

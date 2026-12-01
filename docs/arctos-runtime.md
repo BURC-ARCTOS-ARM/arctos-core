@@ -31,6 +31,11 @@ executes one bounded trajectory from measured joint positions and prints
 inspection. Stop it with Ctrl-C. The installed production smoke test runs the
 same scenario headlessly and stops the launch after verification.
 
+On a host terminal, the Make target uses an attached Compose TTY so Ctrl-C is
+forwarded to `ros2 launch`. Launch then shuts down ROS control before the CAN
+broker/emulator grace period expires. Noninteractive Make recipes retain
+`docker compose exec -T`.
+
 Bringup validates mode and backend before starting processes. The mappings are
 `sim/mock → GenericSystem`, `sim/can → production plugin + UDP broker + MKS
 emulator`, and `hardware/socketcan → production plugin staged unconfigured`.
@@ -45,6 +50,15 @@ the controller spawner waits at most 30 seconds. Launch shutdown owns and
 terminates the broker and emulator; unexpected process exit shuts down the
 simulation.
 
+After one missed position or velocity response, the previous numeric state is
+retained but marked stale internally and a warning identifies the joint, CAN
+ID and channel. Three consecutive missed samples (default
+`feedback_failure_limit=3`) return a hardware read error. Fresh replies reset
+that channel's counter and log recovery. Transport/socket exceptions fail the
+read immediately. This bounded policy does not assert that a physical motor
+stopped. The 20 ms default per-query deadline can make a read cycle exceed the
+nominal 10 ms controller period before the three-sample threshold is reached.
+
 Robot state publisher publishes the selected description and TF from feedback.
 The state broadcaster and MoveIt see the production plugin's encoder-derived
 joint states. `joint_sweep` moves X; `multi_joint_sweep` moves X and A while
@@ -53,11 +67,25 @@ execute a bounded X/A goal through the configured trajectory action. The CAN
 emulator reads motor IDs from that same expanded Xacro. It has no ROS
 dependency. Use `EMULATOR_CONFIG=/path/to/faults.json` to run deterministic
 device fault scenarios, for example `{"2":{"reject_enable":true}}`.
+Other focused profiles include `{"2":{"suppress_enable_ack":true}}` (enable
+accepted but its F3 reply lost), `{"1":{"initial_counts":4096,"drop_position_responses_after_move":1,"silence_after_move_delay":0.5}}`
+(transient feedback loss followed by communication loss during motion), and
+`{"1":{"initial_counts":4096,"stall_on_move":true}}` (mechanical stall with
+live stationary feedback).
 
 The activation regression is reproduced by starting a CAN simulation with
 motor 2 configured to reject enablement. The plugin reports the affected joint,
 rolls back earlier enabled motors, and returns activation failure. The
 controller spawner then fails and bringup does not execute a trajectory.
+The lost-ack case also verifies rollback of the attempted motor: the 3A state
+query determines whether disablement is confirmed when an F3 acknowledgement
+is absent.
+
+Ordinary deactivation, error and shutdown send disable requests to every
+configured motor and query enabled state before reporting success. The broker
+and emulator keep their sockets available for 1.5 seconds after SIGINT so the
+bounded disable checks can complete. Missing state confirmation is reported as
+unknown, not as disabled.
 
 Simulation launch sets `ROS_DOMAIN_ID=67` by default and limits discovery to
 localhost. It clears static peers. Use a different `SIM_DOMAIN_ID` for concurrent
@@ -104,13 +132,35 @@ commissioning are required before operating the physical arm.
 The production UDP probe measured 200 samples on ARM64: a single position
 transaction had 0.173 ms median, 0.188 ms 95th percentile and 0.249 ms maximum;
 a complete twelve-query, six-motor read had 2.126 ms median, 2.401 ms 95th
-percentile and 3.885 ms maximum. The controller is configured for 100 Hz
+percentile and 3.885 ms maximum before freshness checks. The controller is configured for 100 Hz
 (10 ms). End-to-end CAN trajectories completed with time-evolving feedback;
 the Xvfb RViz joint sweep published joint states at 94.1 Hz and logged six
 controller read overruns, with a 37.4 ms maximum among those overrun samples.
 That run includes container scheduling and visualization load. The values are
 local UDP characterization, not a real-time guarantee or physical CAN timing
 estimate.
+
+After feedback freshness and shutdown verification were added, the isolated
+200-sample ARM64 UDP probe measured position transactions at 0.178 ms median,
+0.198 ms p95 and 0.407 ms maximum. The twelve-query six-motor read measured
+2.133 ms median, 2.426 ms p95 and 2.735 ms maximum. The host-facing Make
+commands were also rerun: CAN joint sweep published at 97.9 Hz, multi-joint at
+98.0 Hz, and the MoveIt sweep at 25.3 Hz during its shorter planned execution.
+The Xvfb RViz joint sweep published at 94.0 Hz. These launches showed transient
+feedback misses and controller-period overruns under container load; the
+feedback recovered, but the isolated probe does not characterize full-stack
+worst-case scheduling. The plugin faults after three consecutive missing
+samples per required channel. In the sustained-silence regression, the read
+error occurred about 0.12 seconds after the first stale warning, following the
+emulator's configured 0.5-second post-motion silence delay.
+
+Ctrl-C through host `make sim` now reaches the launch process, and the
+controller manager deactivates the production interface before the broker and
+emulator exit. On this Lyrical ARM64 image, `move_group` still segfaults in its
+destructor during orderly launch shutdown; controller manager, robot state
+publisher, RViz, broker and emulator shut down, and completed scenarios remain
+successful. This MoveIt shutdown defect is separate from the Make signal
+forwarding behavior.
 
 ## Physical execution
 
@@ -127,11 +177,13 @@ must separately approve activation, calibration and controller startup.
 
 The six-axis Xacro uses `inverted=false` for all motors. Garrett's older YAML
 uses `true` and carries homing and calibration values outside the current
-plugin's configuration contract. Activation now checks enable acknowledgement,
-enabled state and encoder feedback, and attempts verified disable rollback on
-failure. Read timeouts can still retain stale feedback during operation, F5
-acceptance is not confirmed, and disable is not yet verified on ordinary
-shutdown. The current trajectory controller acts on the arm only. The mock
+plugin's configuration contract. Activation verifies enable acknowledgement,
+enabled state and encoder feedback; rollback checks device state even if its
+acknowledgement was lost. Transient feedback loss retains the last numeric
+state until recovery, while three consecutive missed samples fault the
+hardware read. F5 acceptance remains unobserved by the production write path.
+Deactivation and shutdown now verify disabled state where communication remains
+available. The current trajectory controller acts on the arm only. The mock
 reports gripper jaw states for visualization; CAN mode does not emulate the
 gripper. Commissioning must establish directions, homing, offsets, speeds,
 loop timing and fault response before physical activation.

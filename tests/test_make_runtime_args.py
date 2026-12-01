@@ -1,5 +1,7 @@
 """Keep optional ROS launch arguments out of host-side Make commands when unset."""
 
+import os
+import pty
 import re
 import shutil
 import subprocess
@@ -15,7 +17,9 @@ def make_command(*arguments: str) -> str:
     make = shutil.which("make")
     if make is None:
         pytest.skip("Make is required to test runtime argument construction")
-    output = subprocess.check_output([make, "-n", *arguments], cwd=REPO, text=True)
+    output = subprocess.check_output(
+        [make, "-n", "LAUNCHPAD_ENV=", *arguments], cwd=REPO, text=True
+    )
     return next(line for line in output.splitlines() if "ros2 launch arctos_bringup" in line)
 
 
@@ -55,3 +59,26 @@ def test_hardware_interface_is_omitted_when_unset_and_forwarded_when_set() -> No
 
     configured_command = make_command("run-hardware", "CAN_INTERFACE=can0")
     assert 'can_interface:="can0"' in configured_command
+
+
+def test_noninteractive_sim_keeps_compose_exec_without_tty() -> None:
+    command = make_command("sim")
+    assert "docker compose exec -T dev /usr/local/bin/liftoff" in command
+
+
+@pytest.mark.skipif(os.name != "posix", reason="PTY argument construction is Unix-specific")
+def test_interactive_sim_requests_compose_tty_for_signal_forwarding() -> None:
+    make = shutil.which("make")
+    if make is None:
+        pytest.skip("Make is required to test runtime argument construction")
+    master, slave = pty.openpty()
+    try:
+        output = subprocess.check_output(
+            [make, "-n", "LAUNCHPAD_ENV=", "sim"], cwd=REPO, stdin=slave, text=True
+        )
+    finally:
+        os.close(master)
+        os.close(slave)
+    command = next(line for line in output.splitlines() if "ros2 launch arctos_bringup" in line)
+    assert "docker compose exec dev /usr/local/bin/liftoff" in command
+    assert "docker compose exec -T" not in command

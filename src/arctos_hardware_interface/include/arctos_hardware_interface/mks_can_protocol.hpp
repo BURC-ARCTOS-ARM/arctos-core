@@ -60,9 +60,8 @@ arctos_can::CanFrame make_read_enabled_state_frame(uint16_t can_id);
 // Returns: 2-byte CAN frame
 arctos_can::CanFrame make_set_zero_frame(uint16_t can_id);
 
-// Build command F7 (priority mode) to emergency-stop the motor at any current setting
-// Parameters: can_id is the driver ID
-// Returns: 3-byte CAN frame
+// Build the manufacturer-documented parameterless F7 emergency-stop request.
+// Returns: 2-byte CAN payload [F7, checksum].
 arctos_can::CanFrame make_emergency_stop_frame(uint16_t can_id);
 
 // Build command F5 to move to an absolute encoder position

@@ -23,6 +23,8 @@ struct JointMotorConfig {
     double gear_ratio{1.0};                     // Motor revolutions per joint revolution
     bool inverted{false};                       // Flip motor direction relative to URDF axis
     std::optional<int32_t> last_target_counts;  // Last F5 count sent to avoid redundant bus writes
+    uint32_t position_missed_reads{0};
+    uint32_t speed_missed_reads{0};
 };
 
 struct TransportConfiguration;
@@ -83,10 +85,13 @@ class ArctosInterface : public hardware_interface::SystemInterface {
    private:
     std::unique_ptr<arctos_can::CanTransport> can_;
     std::unique_ptr<TransportConfiguration> transport_config_;
-    int can_timeout_ms_{20};           // Per-query CAN reply timeout in milliseconds
+    int can_timeout_ms_{20};  // Per-query CAN reply timeout in milliseconds
+    uint32_t feedback_failure_limit_{3};
     uint16_t default_speed_rpm_{300};  // Fallback F5 speed when no velocity command is provided
     uint8_t acceleration_{10};         // MKS ramp rate (0-255; 0 disables ramping)
     std::vector<JointMotorConfig> joints_;  // Ordered list of configured joints
+
+    hardware_interface::CallbackReturn disable_all_motors(const char* lifecycle_event);
 };
 
 }  // namespace arctos_hardware_interface

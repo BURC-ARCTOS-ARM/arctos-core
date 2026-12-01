@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include "arctos_can/udp_can.hpp"
@@ -54,8 +55,10 @@ void test_transaction(uint16_t port) {
     }
 }
 
+void verify_all_disabled(uint16_t port, const std::vector<uint16_t>& ids);
+
 void test_emulator_motion(hardware_interface::SystemInterface& plugin, uint16_t port,
-                          bool blocked) {
+                          const std::string& mode) {
     // Expected coordinates calculated independently from the active X-axis ratio and
     // the manual's 16384 counts per turn. The emulator holds motor coordinates only.
     constexpr double radians_per_count = 2.0 * std::numbers::pi / (16384.0 * 13.5);
@@ -63,19 +66,69 @@ void test_emulator_motion(hardware_interface::SystemInterface& plugin, uint16_t 
     constexpr double goal = 12288.0 * radians_per_count;
     require(std::abs(plugin.get_state("X_joint/position") - start) < 1e-9,
             "Activation failed to synchronize the nonzero encoder");
+    const bool stalled = mode == "emulator-stalled";
+    const bool communication_loss = mode == "emulator-feedback-loss";
     {
         arctos_can::UdpCanTransport observer({.port = port});
         MksClient client(observer);
         const arctos_can::CanFrame read_enable{.arbitration_id = 1, .dlc = 2, .data = {0x3a, 0x3b}};
         const auto status = client.transact(read_enable, 1s);
-        require(status && status->data[1] == (blocked ? 0 : 1), "Wrong device enable state");
+        require(status && status->data[1] == 1, "Wrong device enable state");
     }
 
     const rclcpp::Time time(0);
     const rclcpp::Duration period(0, 0);
     plugin.set_command("X_joint/position", goal);
     require(plugin.write(time, period) == return_type::OK, "Write failed");
-    if (blocked) {
+    if (stalled) {
+        for (int index = 0; index < 5; ++index) {
+            require(plugin.read(time, period) == return_type::OK,
+                    "Mechanically stalled device stopped reporting");
+        }
+        require(std::abs(plugin.get_state("X_joint/position") - start) < 1e-9,
+                "Mechanically stalled motor reported movement");
+        arctos_can::UdpCanTransport observer({.port = port});
+        MksClient client(observer);
+        const arctos_can::CanFrame read_stall{.arbitration_id = 1, .dlc = 2, .data = {0x3e, 0x3f}};
+        const auto status = client.transact(read_stall, 1s);
+        require(status && status->data[1] == 1, "Stall state was not reported");
+        std::cout << "MOTION_REJECTED_STALL_FEEDBACK_STATIONARY" << std::endl;
+        return;
+    }
+    if (communication_loss) {
+        std::this_thread::sleep_for(10ms);
+        require(plugin.read(time, period) == return_type::OK,
+                "One lost position response should remain below the failure threshold");
+        require(std::abs(plugin.get_state("X_joint/position") - start) < 1e-9,
+                "Dropped position reply changed state to a fabricated value");
+        std::this_thread::sleep_for(10ms);
+        require(plugin.read(time, period) == return_type::OK,
+                "Position feedback did not recover after transient response loss");
+        require(plugin.get_state("X_joint/position") > start + 1e-5,
+                "Recovered response did not update moving feedback");
+        bool recovered = false;
+        const auto deadline = MksClient::Clock::now() + 3s;
+        while (MksClient::Clock::now() < deadline) {
+            std::this_thread::sleep_for(10ms);
+            const auto result = plugin.read(time, period);
+            if (result == return_type::ERROR) {
+                require(recovered, "Communication loss was reported before any motor motion");
+                const auto state = plugin.get_state("X_joint/position");
+                require(std::isfinite(state), "Historical feedback was overwritten");
+                const auto deactivated = plugin.on_deactivate(rclcpp_lifecycle::State{});
+                require(deactivated == CallbackReturn::ERROR,
+                        "Silent motor disablement was incorrectly confirmed");
+                verify_all_disabled(port, {2, 3, 4, 5, 6});
+                std::cout << "FEEDBACK_LOSS_DETECTED_DISABLE_UNCONFIRMED" << std::endl;
+                return;
+            }
+            const auto position = plugin.get_state("X_joint/position");
+            recovered |= position > start + 1e-5;
+        }
+        throw std::runtime_error("Feedback-loss threshold did not trigger within deadline");
+    }
+
+    if (mode == "emulator-blocked") {
         require(plugin.read(time, period) == return_type::OK, "Blocked device stopped reporting");
         require(std::abs(plugin.get_state("X_joint/position") - start) < 1e-9,
                 "Rejected enable allowed motion");
@@ -127,13 +180,13 @@ void test_emulator_motion(hardware_interface::SystemInterface& plugin, uint16_t 
               << std::endl;
 }
 
-void verify_rollback(uint16_t port, const std::vector<uint16_t>& ids) {
+void verify_all_disabled(uint16_t port, const std::vector<uint16_t>& ids) {
     arctos_can::UdpCanTransport observer({.port = port});
     MksClient client(observer);
     for (const auto id : ids) {
         const auto response = client.transact(make_read_enabled_state_frame(id), 500ms);
         const auto message =
-            "Partial activation rollback did not disable CAN ID " + std::to_string(id);
+            "Production lifecycle did not confirm CAN ID " + std::to_string(id) + " disabled";
         require(response && parse_enabled_state_reply(*response, id) == false, message.c_str());
     }
 }
@@ -167,8 +220,9 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
     </joint>
   </ros2_control>
 </robot>)";
-    const bool emulator =
-        mode == "emulator" || mode == "emulator-blocked" || mode == "emulator-partial";
+    const bool emulator = mode == "emulator" || mode == "emulator-blocked" ||
+                          mode == "emulator-partial" || mode == "emulator-stalled" ||
+                          mode == "emulator-feedback-loss";
     if (emulator) {
         std::ifstream input(invalid_parameters);
         require(static_cast<bool>(input), "Could not open the emulator test URDF");
@@ -214,20 +268,27 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
     if (mode == "emulator-blocked") {
         require(activation == CallbackReturn::ERROR,
                 "Production plugin accepted a rejected motor enable");
-        verify_rollback(port, {1});
+        verify_all_disabled(port, {1});
         std::cout << "ACTIVATION_REJECTED_ROLLBACK_CONFIRMED" << std::endl;
     } else if (mode == "emulator-partial") {
         require(activation == CallbackReturn::ERROR,
                 "Production plugin accepted a partially failed motor startup");
-        verify_rollback(port, {1});
+        verify_all_disabled(port, {1, 2});
         std::cout << "PARTIAL_ACTIVATION_ROLLBACK_CONFIRMED" << std::endl;
     } else {
         require(activation == CallbackReturn::SUCCESS, "Activation failed");
     }
     const rclcpp::Time time(0);
     const rclcpp::Duration period(0, 0);
-    if (emulator && mode == "emulator") {
-        test_emulator_motion(*plugin, port, mode == "emulator-blocked");
+    if (emulator &&
+        (mode == "emulator" || mode == "emulator-stalled" || mode == "emulator-feedback-loss")) {
+        test_emulator_motion(*plugin, port, mode);
+        if (mode == "emulator-feedback-loss") {
+            require(plugin->on_cleanup(state) == CallbackReturn::SUCCESS,
+                    "Cleanup after communication loss failed");
+            std::cout << "PLUGIN_OK" << std::endl;
+            return;
+        }
     } else if (!emulator) {
         require(plugin->read(time, period) == return_type::OK, "Read failed");
         const auto radians_per_count = 2.0 * std::numbers::pi / kEncoderCountsPerRev;
@@ -239,7 +300,11 @@ void test_plugin(const std::string& mode, uint16_t port, const std::string& inva
         require(plugin->write(time, period) == return_type::OK, "Write failed");
         require(plugin->write(time, period) == return_type::OK, "Repeated write failed");
     }
-    require(plugin->on_deactivate(state) == CallbackReturn::SUCCESS, "Deactivation failed");
+    require(plugin->on_deactivate(state) == CallbackReturn::SUCCESS,
+            "Disablement could not be confirmed during deactivation");
+    if (emulator) {
+        verify_all_disabled(port, {1, 2, 3, 4, 5, 6});
+    }
     require(plugin->on_cleanup(state) == CallbackReturn::SUCCESS, "Cleanup failed");
     require(plugin->read(time, period) == return_type::ERROR, "Closed transport still usable");
     require(plugin->on_configure(state) == CallbackReturn::SUCCESS, "Reconfiguration failed");
@@ -263,7 +328,8 @@ int main(int argc, char** argv) {
         } else {
             require(mode == "plugin" || mode == "invalid" || mode == "unavailable" ||
                         mode == "emulator" || mode == "emulator-blocked" ||
-                        mode == "emulator-partial",
+                        mode == "emulator-partial" || mode == "emulator-stalled" ||
+                        mode == "emulator-feedback-loss",
                     "Unknown test mode");
             rclcpp::init(0, nullptr);
             test_plugin(mode, port, argc == 4 ? argv[3] : "");
