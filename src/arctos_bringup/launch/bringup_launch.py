@@ -34,6 +34,7 @@ def _make_ros_actions(
     backend: str,
     use_rviz: bool,
     scenario: str,
+    repeat_scenario: bool,
     can_interface: str,
     sim_domain_id: str,
     broker_port: int | None,
@@ -159,6 +160,7 @@ def _make_ros_actions(
                     "wait_for_rviz": use_rviz,
                     "expected_backend": backend,
                     "scenario": scenario,
+                    "repeat_scenario": repeat_scenario,
                 }
             ],
             output="screen",
@@ -203,12 +205,13 @@ def _make_ros_actions(
     return actions
 
 
-def _validate(context: LaunchContext) -> tuple[str, str, bool, str, str, str]:
+def _validate(context: LaunchContext) -> tuple[str, str, bool, bool, str, str, str]:
     mode = LaunchConfiguration("mode").perform(context)
     backend = LaunchConfiguration("backend").perform(context) or _BACKENDS[mode][0]
     can_interface = LaunchConfiguration("can_interface").perform(context)
     emulator_config = LaunchConfiguration("emulator_config").perform(context)
     use_rviz = LaunchConfiguration("use_rviz").perform(context) == "true"
+    repeat_scenario = LaunchConfiguration("repeat_scenario").perform(context) == "true"
     scenario = LaunchConfiguration("scenario").perform(context)
     sim_domain_id = LaunchConfiguration("sim_domain_id").perform(context)
 
@@ -230,15 +233,19 @@ def _validate(context: LaunchContext) -> tuple[str, str, bool, str, str, str]:
             raise ValueError(f"CAN interface {can_interface!r} is unavailable") from exc
         if interface_type != "280":
             raise ValueError(f"Interface {can_interface!r} is not a Linux CAN interface")
-    return mode, backend, use_rviz, scenario, can_interface, sim_domain_id
+    if repeat_scenario and scenario not in {"joint_sweep", "multi_joint_sweep"}:
+        raise ValueError("repeat_scenario requires a joint sweep scenario")
+    return mode, backend, use_rviz, repeat_scenario, scenario, can_interface, sim_domain_id
 
 
 def launch_setup(context: LaunchContext) -> list[Action]:
     """Validate mode/backend before starting infrastructure or ROS processes."""
-    mode, backend, use_rviz, scenario, can_interface, sim_domain_id = _validate(context)
+    mode, backend, use_rviz, repeat_scenario, scenario, can_interface, sim_domain_id = _validate(
+        context
+    )
     if backend != "can":
         return _make_ros_actions(
-            mode, backend, use_rviz, scenario, can_interface, sim_domain_id, None
+            mode, backend, use_rviz, scenario, repeat_scenario, can_interface, sim_domain_id, None
         )
 
     global _URDF_PATH
@@ -297,6 +304,7 @@ def launch_setup(context: LaunchContext) -> list[Action]:
                     "can",
                     use_rviz,
                     scenario,
+                    repeat_scenario,
                     "",
                     sim_domain_id,
                     int(broker_port_value[0]),
@@ -393,6 +401,9 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument("can_broker_port", default_value="0"),
             DeclareLaunchArgument("emulator_config", default_value=""),
             DeclareLaunchArgument("use_rviz", default_value="false", choices=["false", "true"]),
+            DeclareLaunchArgument(
+                "repeat_scenario", default_value="false", choices=["false", "true"]
+            ),
             DeclareLaunchArgument(
                 "scenario",
                 default_value="none",

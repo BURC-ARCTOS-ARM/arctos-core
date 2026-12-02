@@ -16,12 +16,19 @@ make sim SCENARIO=joint_sweep
 make sim BACKEND=can SCENARIO=joint_sweep
 make sim BACKEND=can SCENARIO=multi_joint_sweep
 make sim BACKEND=can SCENARIO=moveit_sweep
+make sim BACKEND=can RVIZ=1 SCENARIO=multi_joint_sweep
 ```
 
 The GenericSystem joint sweep moves the base by 0.15 radians from its measured
 start. `BACKEND=can` launches a loopback broker and six stateful motors before
 starting ROS. The same scenarios then execute through the production CAN
-stack. Add `RVIZ=1` after configuring host display access.
+stack. `RVIZ=1` automatically selects a display backend; on macOS it starts
+container-local RViz and opens the noVNC URL in the host's default browser.
+The service is available at
+`http://localhost:6080/vnc.html?autoconnect=true&resize=scale&path=websockify`.
+Joint sweeps repeat until Ctrl+C. Use `DISPLAY_BACKEND=native|browser|virtual`
+to override selection, or `OPEN_BROWSER=0` to suppress browser opening. No
+XQuartz setup is needed for the default macOS path.
 Use `make ci` to build and run the Launchpad quality gates and tests.
 
 Physical bringup requires explicit selection with

@@ -43,15 +43,18 @@ RESET  := \033[0m
 APP_PACKAGE := arctos_bringup
 APP_LAUNCH  := bringup_launch.py
 RVIZ ?= 0
+RVIZ_URL ?= http://localhost:6080/vnc.html?autoconnect=true&resize=scale&path=websockify
+DISPLAY_BACKEND ?= auto
+RVIZ_DISPLAY ?=
+OPEN_BROWSER ?= 1
 BACKEND ?= mock
 SCENARIO ?= none
 SIM_DOMAIN_ID ?= 67
 CAN_INTERFACE ?=
 EMULATOR_CONFIG ?=
-RVIZ_DISPLAY ?= host.docker.internal:0
-RVIZ_XAUTHORITY ?= /workspace/.arctos-xauthority
 SIM_OPTIONAL_ARGS = $(if $(strip $(EMULATOR_CONFIG)),emulator_config:="$(EMULATOR_CONFIG)")
 HARDWARE_OPTIONAL_ARGS = $(if $(strip $(CAN_INTERFACE)),can_interface:="$(CAN_INTERFACE)")
+RVIZ_REPEAT = $(if $(filter 1,$(RVIZ)),$(if $(filter joint_sweep multi_joint_sweep,$(SCENARIO)),true,false),false)
 
 
 
@@ -89,11 +92,6 @@ else
     IN_CONTAINER := false
 endif
 
-# RViz connects to an authenticated host X server when explicitly requested.
-ifeq ($(RVIZ),1)
-    RVIZ_ENV := env DISPLAY="$(RVIZ_DISPLAY)" XAUTHORITY="$(RVIZ_XAUTHORITY)" QT_QPA_PLATFORM=xcb
-endif
-
 # ============================================================
 # Developer guidance
 # ============================================================
@@ -122,7 +120,11 @@ help:
 	@printf '\nRunning the application:\n'
 	@printf '  Launch file: %s/%s\n' "$(APP_PACKAGE)" "$(APP_LAUNCH)"
 	@printf '  make run              Run in simulation mode (same as make sim)\n'
-	@printf '  make sim              Run simulation (BACKEND=mock|can, RVIZ=1, SCENARIO=joint_sweep|multi_joint_sweep|moveit_sweep)\n'
+	@printf '  make sim              Run simulation (BACKEND=mock|can, SCENARIO=joint_sweep|multi_joint_sweep|moveit_sweep)\n'
+	@printf '                        RVIZ=1 selects DISPLAY_BACKEND=auto|native|browser|virtual (default auto).\n'
+	@printf '                        Browser mode opens the host default browser; OPEN_BROWSER=0 disables this.\n'
+	@printf '                        Set RVIZ_DISPLAY for a non-default native display.\n'
+	@printf '                        Example: make sim BACKEND=can RVIZ=1 SCENARIO=multi_joint_sweep\n'
 	@printf '  make run-hardware     Stage physical hardware (requires CAN_INTERFACE=<interface>)\n'
 	@printf '\nMaintenance:\n'
 	@printf '  make clean            Remove generated build, install, and log directories\n'
@@ -225,7 +227,15 @@ run: sim
 # Execute against emulated external dependencies.
 sim:
 	@printf '\n%b%s Application (simulation)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
-	@$(RUN_APP) $(RVIZ_ENV) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim backend:="$(BACKEND)" use_rviz:=$(if $(filter 1,$(RVIZ)),true,false) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)" $(SIM_OPTIONAL_ARGS)
+ifeq ($(RVIZ),1)
+ifeq ($(IN_CONTAINER),false)
+	@python3 scripts/visualization_host.py --backend "$(DISPLAY_BACKEND)" --display "$(RVIZ_DISPLAY)" --url "$(RVIZ_URL)" --open-browser "$(OPEN_BROWSER)" -- $(RUN_APP) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim backend:="$(BACKEND)" use_rviz:=true repeat_scenario:=$(RVIZ_REPEAT) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)" $(SIM_OPTIONAL_ARGS)
+else
+	@$(RUN_APP) env ARCTOS_RVIZ_URL="$(RVIZ_URL)" bash scripts/rviz-browser.sh ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim backend:="$(BACKEND)" use_rviz:=true repeat_scenario:=$(RVIZ_REPEAT) scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)" $(SIM_OPTIONAL_ARGS)
+endif
+else
+	@$(RUN_APP) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=sim backend:="$(BACKEND)" use_rviz:=false repeat_scenario:=false scenario:="$(SCENARIO)" sim_domain_id:="$(SIM_DOMAIN_ID)" $(SIM_OPTIONAL_ARGS)
+endif
 
 # Explicitly opt into physical hardware execution.
 run-hardware:

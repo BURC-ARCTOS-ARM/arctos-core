@@ -42,6 +42,16 @@ WORKDIR /workspace
 # filesystem heuristics.
 ENV LAUNCHPAD_ENV=development
 
+# Browser-based RViz display: Xvfb renders in the container and noVNC
+# publishes the framebuffer only through Compose's localhost-bound port.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        novnc \
+        websockify \
+        x11vnc \
+        xvfb \
+    && rm -rf /var/lib/apt/lists/*
+
 # Store project Python dependencies outside the bind-mounted
 # source tree. The environment can be persisted by Compose.
 #

@@ -12,6 +12,7 @@ from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import ListControllers
 from rclpy.action import ActionClient
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.task import Future
@@ -125,92 +126,111 @@ def run(node: Node) -> None:
             "RViz did not subscribe to the MoveIt planning scene",
         )
 
-    initial = [positions[name] for name in _JOINTS]
-    target = initial.copy()
-    seconds = 3
     moved = {"X_joint"}
     if scenario == "multi_joint_sweep":
         moved.add("A_joint")
     elif scenario != "joint_sweep":
         raise RuntimeError(f"Unsupported joint trajectory scenario {scenario!r}")
-    for index, name in enumerate(_JOINTS):
-        limits = robot.find(f"./joint[@name='{name}']/limit")
-        if limits is None:
-            raise RuntimeError(f"Missing {name} limits")
-        lower, upper, velocity = (
-            float(limits.attrib[key]) for key in ("lower", "upper", "velocity")
-        )
-        if name in moved:
-            delta = 0.15 if name == "X_joint" else 0.10
-            target[index] += delta if initial[index] + delta <= upper else -delta
-            if velocity <= 0.0:
-                raise RuntimeError(f"The {name} velocity limit must be positive")
-            seconds = max(seconds, math.ceil(2.0 * abs(target[index] - initial[index]) / velocity))
-        if not lower <= initial[index] <= upper or not lower <= target[index] <= upper:
-            raise RuntimeError(f"The measured or target position for {name} exceeds its limits")
-    if seconds >= _TIMEOUT:
-        raise RuntimeError("The base velocity limit cannot accommodate the demo timeout")
-
-    goal = FollowJointTrajectory.Goal()
-    goal.trajectory.joint_names = list(_JOINTS)
-    # Zero endpoint velocities give smooth interpolation with a bounded peak speed.
-    goal.trajectory.points = [
-        JointTrajectoryPoint(positions=initial, velocities=[0.0] * len(initial)),
-        JointTrajectoryPoint(
-            positions=target,
-            velocities=[0.0] * len(target),
-            time_from_start=Duration(sec=seconds),
-        ),
-    ]
-    handle = await_result(node, action.send_goal_async(goal), "Trajectory goal request timed out")
-    if not handle.accepted:
-        raise RuntimeError("Arm trajectory goal was rejected")
-    try:
-        outcome = await_result(node, handle.get_result_async(), "Trajectory completion timed out")
-    except RuntimeError:
-        await_result(node, handle.cancel_goal_async(), "Trajectory cancellation timed out")
-        raise
-
-    if (
-        outcome.status != GoalStatus.STATUS_SUCCEEDED
-        or outcome.result.error_code != FollowJointTrajectory.Result.SUCCESSFUL
-    ):
-        raise RuntimeError(f"Trajectory failed with status {outcome.status}: {outcome.result}")
-    wait_until(
-        node,
-        lambda: all(
-            abs(positions[name] - expected) <= _TOLERANCE
-            for name, expected in zip(_JOINTS, target, strict=True)
-        ),
-        "Final joint states did not match the trajectory",
-    )
-    for index, name in enumerate(_JOINTS):
-        if name in moved:
-            observed_motion = any(
-                min(initial[index], target[index]) + 1e-4
-                < sample.get(name, initial[index])
-                < max(initial[index], target[index]) - 1e-4
-                for sample in samples
+    repeat = node.declare_parameter("repeat_scenario", False).value is True
+    cycle = 0
+    while rclpy.ok():
+        initial = [positions[name] for name in _JOINTS]
+        target = initial.copy()
+        seconds = 3
+        direction = 1.0 if cycle % 2 == 0 else -1.0
+        sample_start = len(samples)
+        for index, name in enumerate(_JOINTS):
+            limits = robot.find(f"./joint[@name='{name}']/limit")
+            if limits is None:
+                raise RuntimeError(f"Missing {name} limits")
+            lower, upper, velocity = (
+                float(limits.attrib[key]) for key in ("lower", "upper", "velocity")
             )
-            if not observed_motion:
-                raise RuntimeError(f"No intermediate feedback was observed for {name}")
-        elif abs(positions[name] - initial[index]) > _TOLERANCE:
-            raise RuntimeError(f"Non-commanded joint {name} moved unexpectedly")
-    label = "Joint sweep passed" if scenario == "joint_sweep" else "Multi-joint sweep passed"
-    if len(sample_times) > 1:
-        frequency = (len(sample_times) - 1) / (sample_times[-1] - sample_times[0])
+            if name in moved:
+                delta = 0.30 if name == "X_joint" else 0.25
+                candidate = initial[index] + direction * delta
+                if not lower <= candidate <= upper:
+                    candidate = initial[index] - direction * delta
+                if velocity <= 0.0:
+                    raise RuntimeError(f"The {name} velocity limit must be positive")
+                target[index] = candidate
+                seconds = max(
+                    seconds, math.ceil(2.0 * abs(target[index] - initial[index]) / velocity)
+                )
+            if not lower <= initial[index] <= upper or not lower <= target[index] <= upper:
+                raise RuntimeError(f"The measured or target position for {name} exceeds its limits")
+        if seconds >= _TIMEOUT:
+            raise RuntimeError("The joint velocity limits cannot accommodate the demo timeout")
+
+        goal = FollowJointTrajectory.Goal()
+        goal.trajectory.joint_names = list(_JOINTS)
+        # Zero endpoint velocities give smooth interpolation with a bounded peak speed.
+        goal.trajectory.points = [
+            JointTrajectoryPoint(positions=initial, velocities=[0.0] * len(initial)),
+            JointTrajectoryPoint(
+                positions=target,
+                velocities=[0.0] * len(target),
+                time_from_start=Duration(sec=seconds),
+            ),
+        ]
+        handle = await_result(
+            node, action.send_goal_async(goal), "Trajectory goal request timed out"
+        )
+        if not handle.accepted:
+            raise RuntimeError("Arm trajectory goal was rejected")
+        try:
+            outcome = await_result(
+                node, handle.get_result_async(), "Trajectory completion timed out"
+            )
+        except RuntimeError:
+            await_result(node, handle.cancel_goal_async(), "Trajectory cancellation timed out")
+            raise
+
+        if (
+            outcome.status != GoalStatus.STATUS_SUCCEEDED
+            or outcome.result.error_code != FollowJointTrajectory.Result.SUCCESSFUL
+        ):
+            raise RuntimeError(f"Trajectory failed with status {outcome.status}: {outcome.result}")
+        expected_target = tuple(target)
+        wait_until(
+            node,
+            lambda goal_positions=expected_target: all(
+                abs(positions[name] - goal) <= _TOLERANCE
+                for name, goal in zip(_JOINTS, goal_positions, strict=True)
+            ),
+            "Final joint states did not match the trajectory",
+        )
+        for index, name in enumerate(_JOINTS):
+            if name in moved:
+                observed_motion = any(
+                    min(initial[index], target[index]) + 1e-4
+                    < sample.get(name, initial[index])
+                    < max(initial[index], target[index]) - 1e-4
+                    for sample in samples[sample_start:]
+                )
+                if not observed_motion:
+                    raise RuntimeError(f"No intermediate feedback was observed for {name}")
+            elif abs(positions[name] - initial[index]) > _TOLERANCE:
+                raise RuntimeError(f"Non-commanded joint {name} moved unexpectedly")
+        label = "Joint sweep passed" if scenario == "joint_sweep" else "Multi-joint sweep passed"
+        if len(sample_times) > 1:
+            frequency = (len(sample_times) - 1) / (sample_times[-1] - sample_times[0])
+            node.get_logger().info(
+                f"Joint-state feedback publication: {len(sample_times)} samples, {frequency:.1f} Hz"
+            )
         node.get_logger().info(
-            f"Joint-state feedback publication: {len(sample_times)} samples, {frequency:.1f} Hz"
+            label
+            + ": "
+            + (f"cycle {cycle + 1}: " if repeat else "")
+            + ", ".join(
+                f"{name} {initial[i]:.3f} -> {positions[name]:.3f} rad"
+                for i, name in enumerate(_JOINTS)
+                if name in moved
+            )
         )
-    node.get_logger().info(
-        label
-        + ": "
-        + ", ".join(
-            f"{name} {initial[i]:.3f} -> {positions[name]:.3f} rad"
-            for i, name in enumerate(_JOINTS)
-            if name in moved
-        )
-    )
+        cycle += 1
+        if not repeat:
+            break
     listener.unregister()
 
 
@@ -219,6 +239,8 @@ def main() -> int:
     node = Node("joint_sweep")
     try:
         run(node)
+        return 0
+    except ExternalShutdownException:
         return 0
     except (RuntimeError, ValueError) as exc:
         node.get_logger().error(str(exc))

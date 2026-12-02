@@ -13,13 +13,15 @@ REPO = Path(__file__).resolve().parents[1]
 _EMPTY_ARGUMENT = re.compile(r"(?:^|\s)[\w]+:=(?=\s|$)")
 
 
-def make_command(*arguments: str) -> str:
+def make_output(*arguments: str) -> str:
     make = shutil.which("make")
     if make is None:
         pytest.skip("Make is required to test runtime argument construction")
-    output = subprocess.check_output(
-        [make, "-n", "LAUNCHPAD_ENV=", *arguments], cwd=REPO, text=True
-    )
+    return subprocess.check_output([make, "-n", "LAUNCHPAD_ENV=", *arguments], cwd=REPO, text=True)
+
+
+def make_command(*arguments: str) -> str:
+    output = make_output(*arguments)
     return next(line for line in output.splitlines() if "ros2 launch arctos_bringup" in line)
 
 
@@ -47,9 +49,34 @@ def test_explicit_emulator_configuration_is_forwarded() -> None:
 
 
 def test_rviz_flag_sets_display_environment_and_launch_argument() -> None:
-    command = make_command("sim", "RVIZ=1", "RVIZ_DISPLAY=:99")
-    assert 'env DISPLAY=":99"' in command
+    arguments = ("sim", "RVIZ=1", "SCENARIO=joint_sweep")
+    command = make_command(*arguments)
+    assert "scripts/visualization_host.py" in command
+    assert '--backend "auto"' in command
+    assert '--open-browser "1"' in command
     assert "use_rviz:=true" in command
+    assert "repeat_scenario:=true" in command
+
+
+def test_rviz_without_a_scenario_keeps_interactive_launch_valid() -> None:
+    command = make_command("sim", "RVIZ=1")
+    assert "use_rviz:=true" in command
+    assert "repeat_scenario:=false" in command
+
+
+def test_rviz_browser_is_disabled_for_headless_commands() -> None:
+    command = make_command("sim", "RVIZ=0")
+    assert "visualization_host.py" not in command
+    assert "repeat_scenario:=false" in command
+
+
+def test_display_backend_and_browser_suppression_are_forwarded() -> None:
+    command = make_command(
+        "sim", "RVIZ=1", "DISPLAY_BACKEND=browser", "OPEN_BROWSER=0", "RVIZ_DISPLAY=:4"
+    )
+    assert '--backend "browser"' in command
+    assert '--open-browser "0"' in command
+    assert '--display ":4"' in command
 
 
 def test_hardware_interface_is_omitted_when_unset_and_forwarded_when_set() -> None:

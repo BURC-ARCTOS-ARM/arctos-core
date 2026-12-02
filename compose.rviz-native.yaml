@@ -1,0 +1,10 @@
+services:
+  dev:
+    environment:
+      DISPLAY: ${RVIZ_DISPLAY:-${DISPLAY:-}}
+      XAUTHORITY: /tmp/arctos-host.Xauthority
+      QT_QPA_PLATFORM: xcb
+      LIBGL_ALWAYS_SOFTWARE: "1"
+    volumes:
+      - ${RVIZ_X11_SOCKET_DIR:-/tmp/.X11-unix}:${RVIZ_X11_SOCKET_DIR:-/tmp/.X11-unix}:rw
+      - ${RVIZ_XAUTHORITY:-/dev/null}:/tmp/arctos-host.Xauthority:ro
