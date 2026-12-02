@@ -120,11 +120,11 @@ help:
 	@printf '\nRunning the application:\n'
 	@printf '  Launch file: %s/%s\n' "$(APP_PACKAGE)" "$(APP_LAUNCH)"
 	@printf '  make run              Run in simulation mode (same as make sim)\n'
-	@printf '  make sim              Run simulation (BACKEND=mock|can, SCENARIO=joint_sweep|multi_joint_sweep|moveit_sweep)\n'
+	@printf '  make sim              Run simulation (BACKEND=mock|can, SCENARIO=joint_sweep|multi_joint_sweep|moveit_sweep|pick_and_place)\n'
 	@printf '                        RVIZ=1 selects DISPLAY_BACKEND=auto|native|browser|virtual (default auto).\n'
 	@printf '                        Browser mode opens the host default browser; OPEN_BROWSER=0 disables this.\n'
 	@printf '                        Set RVIZ_DISPLAY for a non-default native display.\n'
-	@printf '                        Example: make sim BACKEND=can RVIZ=1 SCENARIO=multi_joint_sweep\n'
+	@printf '                        Example: make sim BACKEND=can RVIZ=1 SCENARIO=pick_and_place\n'
 	@printf '  make run-hardware     Stage physical hardware (requires CAN_INTERFACE=<interface>)\n'
 	@printf '\nMaintenance:\n'
 	@printf '  make clean            Remove generated build, install, and log directories\n'

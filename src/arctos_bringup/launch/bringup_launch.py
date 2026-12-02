@@ -62,9 +62,19 @@ def _make_ros_actions(
         .planning_pipelines(pipelines=["ompl"], default_planning_pipeline="ompl")
         .to_moveit_configs()
     )
+    moveit_parameters = moveit.to_dict()
+    if backend == "can" and scenario == "pick_and_place":
+        trajectory_parameters = moveit_parameters.setdefault("trajectory_execution", {})
+        trajectory_parameters["allowed_execution_duration_scaling"] = 3.0
+        trajectory_parameters["allowed_goal_duration_margin"] = 1.5
 
     actions: list[Action] = [SetEnvironmentVariable("LAUNCHPAD_MODE", mode)]
-    control_parameters: list[str | dict[str, list[str]]] = [controllers_yaml]
+    control_parameters: list[str | dict[str, object]] = [controllers_yaml]
+    if backend == "can" and scenario == "pick_and_place":
+        # The production hardware read performs twelve bounded MKS queries per
+        # cycle. A 20 Hz simulation budget leaves headroom for MoveIt's planning
+        # scene and UDP participants on containerized developer hosts.
+        control_parameters.append({"update_rate": 20})
     if mode == "sim":
         actions.extend(
             [
@@ -96,7 +106,7 @@ def _make_ros_actions(
             Node(
                 package="moveit_ros_move_group",
                 executable="move_group",
-                parameters=[moveit.to_dict()],
+                parameters=[moveit_parameters],
                 output="screen",
             ),
         ]
@@ -135,11 +145,15 @@ def _make_ros_actions(
         )
 
     if use_rviz:
+        rviz_config = "pick_and_place.rviz" if scenario == "pick_and_place" else "moveit.rviz"
+        rviz_arguments = ["-d", str(planning / "config" / rviz_config)]
+        if scenario == "pick_and_place":
+            rviz_arguments.append("--fullscreen")
         actions.append(
             Node(
                 package="rviz2",
                 executable="rviz2",
-                arguments=["-d", str(planning / "config" / "moveit.rviz")],
+                arguments=rviz_arguments,
                 parameters=[
                     moveit.robot_description,
                     moveit.robot_description_semantic,
@@ -172,6 +186,28 @@ def _make_ros_actions(
                         target_action=scenario_node,
                         on_exit=lambda event, _context: (
                             [EmitEvent(event=Shutdown(reason="Joint trajectory scenario failed"))]
+                            if event.returncode != 0
+                            else []
+                        ),
+                    )
+                ),
+                scenario_node,
+            ]
+        )
+    elif scenario == "pick_and_place":
+        scenario_node = Node(
+            package="arctos_bringup",
+            executable="pick_and_place",
+            parameters=[{"wait_for_rviz": use_rviz}],
+            output="screen",
+        )
+        actions.extend(
+            [
+                RegisterEventHandler(
+                    OnProcessExit(
+                        target_action=scenario_node,
+                        on_exit=lambda event, _context: (
+                            [EmitEvent(event=Shutdown(reason="Pick-and-place scenario failed"))]
                             if event.returncode != 0
                             else []
                         ),
@@ -407,7 +443,13 @@ def generate_launch_description() -> LaunchDescription:
             DeclareLaunchArgument(
                 "scenario",
                 default_value="none",
-                choices=["none", "joint_sweep", "multi_joint_sweep", "moveit_sweep"],
+                choices=[
+                    "none",
+                    "joint_sweep",
+                    "multi_joint_sweep",
+                    "moveit_sweep",
+                    "pick_and_place",
+                ],
             ),
             DeclareLaunchArgument("sim_domain_id", default_value="67"),
             OpaqueFunction(function=launch_setup),

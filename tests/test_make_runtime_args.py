@@ -33,6 +33,7 @@ def make_command(*arguments: str) -> str:
         ("sim", "BACKEND=can", "SCENARIO=joint_sweep"),
         ("sim", "BACKEND=can", "SCENARIO=multi_joint_sweep"),
         ("sim", "BACKEND=can", "SCENARIO=moveit_sweep"),
+        ("sim", "BACKEND=can", "SCENARIO=pick_and_place"),
     ],
 )
 def test_documented_sim_commands_do_not_emit_empty_launch_arguments(
@@ -62,6 +63,13 @@ def test_rviz_without_a_scenario_keeps_interactive_launch_valid() -> None:
     command = make_command("sim", "RVIZ=1")
     assert "use_rviz:=true" in command
     assert "repeat_scenario:=false" in command
+
+
+def test_pick_and_place_selects_dedicated_rviz_profile_and_scenario() -> None:
+    command = make_command("sim", "BACKEND=can", "RVIZ=1", "SCENARIO=pick_and_place")
+    assert 'scenario:="pick_and_place"' in command
+    assert "use_rviz:=true" in command
+    assert "visualization_host.py" in command
 
 
 def test_rviz_browser_is_disabled_for_headless_commands() -> None:

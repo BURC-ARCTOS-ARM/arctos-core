@@ -22,6 +22,7 @@ make sim BACKEND=can SCENARIO=joint_sweep
 make sim BACKEND=can SCENARIO=multi_joint_sweep
 make sim BACKEND=can SCENARIO=moveit_sweep
 make sim BACKEND=can RVIZ=1 SCENARIO=joint_sweep
+make sim BACKEND=can RVIZ=1 SCENARIO=pick_and_place
 ```
 
 `make run` uses the same simulation defaults. `make sim SCENARIO=joint_sweep`
@@ -148,6 +149,35 @@ The repeating-mode integration regression remains present. It quarantines only
 the known intermittent MoveIt `move_group` abort (`SIGABRT`/`SIGSEGV`) seen under
 heavy Xvfb suite startup, and xfails only on that process-death signature.
 Reproduce with `pytest -m integration -k repeating tests/integration/test_can_sil_bringup.py`.
+
+### Pick-and-place presentation
+
+Run the repeated workpiece transfer with a dedicated fullscreen RViz profile:
+
+```sh
+make sim BACKEND=can RVIZ=1 SCENARIO=pick_and_place
+```
+
+After production joint-state and controller readiness, the scenario reads the
+active URDF's arm limits and derives two station configurations from the current
+measured joint state. MoveIt FK establishes their reachable end-effector poses,
+vertical pickup clearance and separation; MoveGroup then plans each bounded
+joint-space leg against the workcell collision scene. Cartesian interpolation
+was not used because its measured path fraction was incomplete for this robot
+configuration. Each trajectory must complete and fresh encoder-derived joint
+state plus FK must reach its target before the workpiece changes between world
+and attached collision-object state. A narrowly scoped ACM exception permits
+the workpiece to touch the gripper links and the current station support during
+pickup or placement; the station exception is removed before transfer. Cycles
+alternate directions until Ctrl+C.
+
+This production CAN configuration has no gripper actuation or feedback.
+Grasp and release are logical MoveIt attachment operations after pose
+verification; gripper mechanics, contact forces and grasp stability are not
+simulated. `pick_and_place.rviz` shows the planning scene once without the
+engineering MotionPlanning panel, planned/start robot ghosts, or interactive
+manipulation handles. It starts fullscreen with a fixed three-quarter overview
+camera. The existing interactive engineering profile remains unchanged.
 
 `make setup` rebuilds/recreates the development service when its display
 dependencies or localhost port mapping changes. Native XQuartz forwarding is

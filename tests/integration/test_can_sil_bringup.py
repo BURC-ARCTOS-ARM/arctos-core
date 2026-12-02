@@ -15,6 +15,7 @@ _SUCCESS = {
     "joint_sweep": "Joint sweep passed:",
     "multi_joint_sweep": "Multi-joint sweep passed:",
     "moveit_sweep": "MoveIt CAN SIL execution passed:",
+    "pick_and_place": "Pick-and-place cycle 2 passed:",
 }
 
 
@@ -24,6 +25,7 @@ def launch_can(
     config: Path | None = None,
     use_rviz: bool = False,
     repeat: bool = False,
+    timeout: float = 120.0,
 ) -> tuple[str, int]:
     command = (["xvfb-run", "-a"] if use_rviz else []) + [
         "ros2",
@@ -78,7 +80,7 @@ def launch_can(
                 process.send_signal(signal.SIGINT)
 
         marker = "Multi-joint sweep passed: cycle 2:" if repeat else _SUCCESS.get(scenario)
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + timeout
         try:
             while time.monotonic() < deadline:
                 output = Path(logfile.name).read_text(errors="replace")
@@ -166,4 +168,15 @@ def test_can_sil_repeating_multi_joint_sweep_under_xvfb() -> None:
             "the full Xvfb integration load; reproduce with this test using -k repeating"
         )
     assert "Multi-joint sweep passed: cycle 2:" in output, output
+    assert status == 0, output
+
+
+@pytest.mark.integration
+def test_can_sil_pick_and_place_transfer_and_return() -> None:
+    output, status = launch_can("pick_and_place", 97, timeout=300)
+    assert "Pick-and-place cycle 1 passed: A -> B" in output, output
+    assert _SUCCESS["pick_and_place"] in output, output
+    assert "Logical grasp: workpiece attached" in output, output
+    assert "Logical release at station B" in output, output
+    assert "Logical release at station A" in output, output
     assert status == 0, output
