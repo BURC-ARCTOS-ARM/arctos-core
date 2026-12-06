@@ -86,62 +86,7 @@
         <state_interface name="velocity"/>
       </joint>
 
-      <!-- Forearm roll joint (MKS CAN ID 4) -->
-      <joint name="A_joint">
-        <param name="motor_id">4</param>
-        <param name="gear_ratio">48.0</param>
-        <param name="inverted">false</param>
-        <command_interface name="position">
-          <param name="min">${-pi}</param>
-          <param name="max">${pi}</param>
-        </command_interface>
-        <command_interface name="velocity">
-          <param name="min">-4.4</param>
-          <param name="max">4.4</param>
-        </command_interface>
-        <state_interface name="position">
-          <param name="initial_value">0.0</param>
-        </state_interface>
-        <state_interface name="velocity"/>
-      </joint>
-
-      <!-- Wrist pitch joint (MKS CAN ID 5) -->
-      <joint name="B_joint">
-        <param name="motor_id">5</param>
-        <param name="gear_ratio">67.82</param>
-        <param name="inverted">false</param>
-        <command_interface name="position">
-          <param name="min">-1.55</param>
-          <param name="max">1.55</param>
-        </command_interface>
-        <command_interface name="velocity">
-          <param name="min">-3.0</param>
-          <param name="max">3.0</param>
-        </command_interface>
-        <state_interface name="position">
-          <param name="initial_value">0.0</param>
-        </state_interface>
-        <state_interface name="velocity"/>
-      </joint>
-
-      <!-- Wrist roll joint (MKS CAN ID 6) -->
-      <joint name="C_joint">
-        <param name="motor_id">6</param>
-        <param name="gear_ratio">67.82</param>
-        <param name="inverted">false</param>
-        <command_interface name="position">
-          <param name="min">${-pi}</param>
-          <param name="max">${pi}</param>
-        </command_interface>
-        <command_interface name="velocity">
-          <param name="min">-3.0</param>
-          <param name="max">3.0</param>
-        </command_interface>
-        <state_interface name="position">
-          <param name="initial_value">0.0</param>
-        </state_interface>
-        <state_interface name="velocity"/>
-      </joint>
+      <!-- Wrist joints (A, B, C) omitted for 3-DOF (X, Y, Z) CAN operation -->
 
       <!-- Mock gripper jaw states so robot_state_publisher and MoveIt receive full TF in simulation -->
       <xacro:if value="${use_mock_hardware}">

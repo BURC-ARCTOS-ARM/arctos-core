@@ -13,6 +13,3 @@ moveit_simple_controller_manager:
       - X_joint
       - Y_joint
       - Z_joint
-      - A_joint
-      - B_joint
-      - C_joint

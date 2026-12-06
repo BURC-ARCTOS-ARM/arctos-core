@@ -89,13 +89,18 @@ def browser_command(system: str | None = None) -> list[str] | None:
 
 def _compose_environment(backend: str, display: str | None) -> dict[str, str]:
     env = os.environ.copy()
+    base_files = [entry for entry in env.get("COMPOSE_FILE", "").split(os.pathsep) if entry]
+    if not base_files:
+        base_files = [str(REPO / "compose.yaml")]
     if backend == "native":
-        env["COMPOSE_FILE"] = os.pathsep.join((str(REPO / "compose.yaml"), str(NATIVE_COMPOSE)))
+        if str(NATIVE_COMPOSE) not in base_files:
+            base_files.append(str(NATIVE_COMPOSE))
+        env["COMPOSE_FILE"] = os.pathsep.join(base_files)
         env["RVIZ_DISPLAY"] = display or os.environ.get("DISPLAY", "")
         env["RVIZ_X11_SOCKET_DIR"] = os.environ.get("RVIZ_X11_SOCKET_DIR", "/tmp/.X11-unix")
         env["RVIZ_XAUTHORITY"] = os.environ.get("XAUTHORITY", "/dev/null")
     else:
-        env["COMPOSE_FILE"] = str(REPO / "compose.yaml")
+        env["COMPOSE_FILE"] = os.pathsep.join(base_files)
     return env
 
 

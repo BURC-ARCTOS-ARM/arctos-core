@@ -1,0 +1,6 @@
+# Compose overlay for physical SocketCAN hardware access on Linux/WSL2.
+# Usage: docker compose -f compose.yaml -f compose.hardware.yaml up -d dev
+services:
+  dev:
+    network_mode: host
+    ports: !reset []

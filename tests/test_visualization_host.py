@@ -51,6 +51,9 @@ def test_explicit_native_without_display_fails_instead_of_falling_back(
 def test_browser_launcher_command_is_host_platform_specific(
     system: str, expected: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Isolate non-WSL Linux behavior from hosts running under a WSL2 kernel
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    monkeypatch.setattr(host.platform, "release", lambda: "6.8.0-generic")
     monkeypatch.setattr(host.shutil, "which", lambda executable: f"/bin/{executable}")
     assert host.browser_command(system) == expected
 

@@ -1,0 +1,9 @@
+# Arctos MKS motor CAN IDs (can0, 500 kbit/s, Mode: SR_vFOC)
+#
+# Joint    Axis   Expected ID   Gear Ratio   Observed Bus Status
+X_joint    X      01            1:13.5       COLLISION (2+ motors set to 01)
+Y_joint    Y      02            1:150        OK (replied)
+Z_joint    Z      03            1:150        OK (replied)
+A_joint    A      04            1:48         NO REPLY (likely still set to 01 or unpowered)
+B_joint    B      05            1:67.82      OK (replied)
+C_joint    C      06            1:67.82      NO REPLY (likely still set to 01 or unpowered)

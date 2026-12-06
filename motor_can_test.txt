@@ -1,0 +1,92 @@
+# Arctos CAN test commands for all joints (can0, 500 kbit/s, acc 10)
+# Watch replies: candump can0
+
+# === X_joint (ID 01, 1:13.5, 20 RPM = 8.9 deg/s) ===
+cansend can0 001#3132  # read pos
+cansend can0 001#3A3B  # read enabled
+cansend can0 001#F301F5  # enable
+cansend can0 001#F300F4  # disable
+cansend can0 001#9293  # set zero
+cansend can0 001#F7F8  # e-stop
+cansend can0 001#F400140A000C001F  # rel +5 deg
+cansend can0 001#F400140AFFF40006  # rel -5 deg
+cansend can0 001#F400140A00240037  # rel +15 deg
+cansend can0 001#F400140AFFDC00EE  # rel -15 deg
+cansend can0 001#F500140A00000014  # abs 0 deg
+cansend can0 001#F500140A00240038  # abs +15 deg
+cansend can0 001#F500140AFFDC00EF  # abs -15 deg
+
+# === Y_joint (ID 02, 1:150, 150 RPM = 6.0 deg/s) ===
+cansend can0 002#3133  # read pos
+cansend can0 002#3A3C  # read enabled
+cansend can0 002#F301F6  # enable
+cansend can0 002#F300F5  # disable
+cansend can0 002#9294  # set zero
+cansend can0 002#F7F9  # e-stop
+cansend can0 002#F400960A00855570  # rel +5 deg
+cansend can0 002#F400960AFF7AABBA  # rel -5 deg
+cansend can0 002#F400960A01900027  # rel +15 deg
+cansend can0 002#F400960AFE700004  # rel -15 deg
+cansend can0 002#F500960A00000097  # abs 0 deg
+cansend can0 002#F500960A01900028  # abs +15 deg
+cansend can0 002#F500960AFE700005  # abs -15 deg
+
+# === Z_joint (ID 03, 1:150, 150 RPM = 6.0 deg/s) ===
+cansend can0 003#3134  # read pos
+cansend can0 003#3A3D  # read enabled
+cansend can0 003#F301F7  # enable
+cansend can0 003#F300F6  # disable
+cansend can0 003#9295  # set zero
+cansend can0 003#F7FA  # e-stop
+cansend can0 003#F400960A00855571  # rel +5 deg
+cansend can0 003#F400960AFF7AABBB  # rel -5 deg
+cansend can0 003#F400960A01900028  # rel +15 deg
+cansend can0 003#F400960AFE700005  # rel -15 deg
+cansend can0 003#F500960A00000098  # abs 0 deg
+cansend can0 003#F500960A01900029  # abs +15 deg
+cansend can0 003#F500960AFE700006  # abs -15 deg
+
+# === A_joint (ID 04, 1:48, 60 RPM = 7.5 deg/s) ===
+cansend can0 004#3135  # read pos
+cansend can0 004#3A3E  # read enabled
+cansend can0 004#F301F8  # enable
+cansend can0 004#F300F7  # disable
+cansend can0 004#9296  # set zero
+cansend can0 004#F7FB  # e-stop
+cansend can0 004#F4003C0A002AAB13  # rel +5 deg
+cansend can0 004#F4003C0AFFD55567  # rel -5 deg
+cansend can0 004#F4003C0A008000BE  # rel +15 deg
+cansend can0 004#F4003C0AFF8000BD  # rel -15 deg
+cansend can0 004#F5003C0A0000003F  # abs 0 deg
+cansend can0 004#F5003C0A008000BF  # abs +15 deg
+cansend can0 004#F5003C0AFF8000BE  # abs -15 deg
+
+# === B_joint (ID 05, 1:67.82, 90 RPM = 8.0 deg/s) ===
+cansend can0 005#3136  # read pos
+cansend can0 005#3A3F  # read enabled
+cansend can0 005#F301F9  # enable
+cansend can0 005#F300F8  # disable
+cansend can0 005#9297  # set zero
+cansend can0 005#F7FC  # e-stop
+cansend can0 005#F4005A0A003C49E2  # rel +5 deg
+cansend can0 005#F4005A0AFFC3B7D6  # rel -5 deg
+cansend can0 005#F4005A0A00B4DAEB  # rel +15 deg
+cansend can0 005#F4005A0AFF4B26CD  # rel -15 deg
+cansend can0 005#F5005A0A0000005E  # abs 0 deg
+cansend can0 005#F5005A0A00B4DAEC  # abs +15 deg
+cansend can0 005#F5005A0AFF4B26CE  # abs -15 deg
+
+# === C_joint (ID 06, 1:67.82, 90 RPM = 8.0 deg/s) ===
+cansend can0 006#3137  # read pos
+cansend can0 006#3A40  # read enabled
+cansend can0 006#F301FA  # enable
+cansend can0 006#F300F9  # disable
+cansend can0 006#9298  # set zero
+cansend can0 006#F7FD  # e-stop
+cansend can0 006#F4005A0A003C49E3  # rel +5 deg
+cansend can0 006#F4005A0AFFC3B7D7  # rel -5 deg
+cansend can0 006#F4005A0A00B4DAEC  # rel +15 deg
+cansend can0 006#F4005A0AFF4B26CE  # rel -15 deg
+cansend can0 006#F5005A0A0000005F  # abs 0 deg
+cansend can0 006#F5005A0A00B4DAED  # abs +15 deg
+cansend can0 006#F5005A0AFF4B26CF  # abs -15 deg

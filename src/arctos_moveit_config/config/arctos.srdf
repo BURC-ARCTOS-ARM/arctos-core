@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <robot name="arctos">
   <group name="arm">
-    <chain base_link="base_link" tip_link="Link_6_1"/>
+    <chain base_link="base_link" tip_link="Link_3_1"/>
   </group>
 
   <group name="gripper">
@@ -16,9 +16,6 @@
     <joint name="X_joint" value="0.0"/>
     <joint name="Y_joint" value="0.0"/>
     <joint name="Z_joint" value="0.0"/>
-    <joint name="A_joint" value="0.0"/>
-    <joint name="B_joint" value="0.0"/>
-    <joint name="C_joint" value="0.0"/>
   </group_state>
 
   <group_state name="closed" group="gripper">

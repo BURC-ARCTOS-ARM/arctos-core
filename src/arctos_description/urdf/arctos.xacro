@@ -113,29 +113,24 @@
     limit_u="${70/180*pi}" limit_l="${-pi/2}" limit_e="97.0" limit_v="1.4"
   />
 
-  <xacro:arctos_joint
-    name="A_joint" type="revolute"
-    parent="Link_3_1" child="Link_4_1"
-    origin_xyz="0 -0.13881 0.0217651" origin_rpy="0 0 0"
-    axis_xyz="0.0 1.0 0.0"
-    limit_u="${pi}" limit_l="${-pi}" limit_e="22.0" limit_v="4.4"
-  />
+  <!-- Wrist joints locked as fixed for 3-DOF (X, Y, Z) operation -->
+  <joint name="A_joint" type="fixed">
+    <parent link="Link_3_1"/>
+    <child link="Link_4_1"/>
+    <origin xyz="0 -0.13881 0.0217651" rpy="0 0 0"/>
+  </joint>
 
-  <xacro:arctos_joint
-    name="B_joint" type="revolute"
-    parent="Link_4_1" child="Link_5_1"
-    origin_xyz="0.0 -0.12543 -0.00184" origin_rpy="0 0 0"
-    axis_xyz="-1.0 0.0 0.0"
-    limit_u="1.55" limit_l="-1.55" limit_e="16.0" limit_v="3.0"
-  />
+  <joint name="B_joint" type="fixed">
+    <parent link="Link_4_1"/>
+    <child link="Link_5_1"/>
+    <origin xyz="0.0 -0.12543 -0.00184" rpy="0 0 0"/>
+  </joint>
 
-  <xacro:arctos_joint
-    name="C_joint" type="revolute"
-    parent="Link_5_1" child="Link_6_1"
-    origin_xyz="0.0 -0.0398 0.0" origin_rpy="0 0 0"
-    axis_xyz="0.0 1.0 0.0"
-    limit_u="${pi}" limit_l="${-pi}" limit_e="16.0" limit_v="3.0"
-  />
+  <joint name="C_joint" type="fixed">
+    <parent link="Link_5_1"/>
+    <child link="Link_6_1"/>
+    <origin xyz="0.0 -0.0398 0.0" rpy="0 0 0"/>
+  </joint>
 
   <xacro:arctos_ros2_control
     name="arctos_interface"

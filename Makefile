@@ -24,7 +24,7 @@
 .DEFAULT_GOAL := help
 
 .PHONY: help liftoff preflight setup format fix format-check \
-        lint analyze check build test run sim run-hardware clean \
+        lint analyze check build test run sim run-hardware activate-hardware clean \
 		update-platform ci
 
 
@@ -240,7 +240,20 @@ endif
 # Explicitly opt into physical hardware execution.
 run-hardware:
 	@printf '\n%b%s Application (hardware)%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
+ifeq ($(RVIZ),1)
+ifeq ($(IN_CONTAINER),false)
+	@python3 scripts/visualization_host.py --backend "$(DISPLAY_BACKEND)" --display "$(RVIZ_DISPLAY)" --url "$(RVIZ_URL)" --open-browser "$(OPEN_BROWSER)" -- $(RUN_APP) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware use_rviz:=true $(HARDWARE_OPTIONAL_ARGS)
+else
+	@$(RUN_APP) env ARCTOS_RVIZ_URL="$(RVIZ_URL)" bash scripts/rviz-browser.sh ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware use_rviz:=true $(HARDWARE_OPTIONAL_ARGS)
+endif
+else
 	@$(RUN_APP) ros2 launch $(APP_PACKAGE) $(APP_LAUNCH) mode:=hardware $(HARDWARE_OPTIONAL_ARGS)
+endif
+
+# Activate staged physical hardware and spawn ros2_control controllers for MoveIt 2.
+activate-hardware:
+	@printf '\n%b%s Activate Hardware%b\n' "$(BOLD)$(ORANGE)" '🦾 ARCTOS' "$(RESET)"
+	@$(RUN) bash scripts/activate-hardware.sh
 
 # ============================================================
 # Automated testing

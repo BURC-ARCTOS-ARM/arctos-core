@@ -1,0 +1,82 @@
+MKS Direct CAN CLI (scripts/mks_can_cli.py)
+
+Standalone SocketCAN CLI for MKS SERVO42D/57D motors (firmware V1.0.9).
+Uses Python standard library only; no ROS 2 required.
+
+Prerequisites
+-------------
+- SocketCAN interface up at 500 kbit/s (for example, can0)
+- MKS drivers set to Mode SR_vFOC, CanRate 500K, and CanID 01-03
+
+Joint mapping (3-DOF active: X, Y, Z)
+-------------------------------------
+  Axis  Joint     CAN ID  Gear ratio
+  X     X_joint   1       13.5
+  Y     Y_joint   2       150.0
+  Z     Z_joint   3       150.0
+
+Any <joint> argument accepts X-Z (case-insensitive), X_joint-Z_joint, or 1-3.
+
+Usage
+-----
+Interactive shell (>> prompt):
+
+  python3 scripts/mks_can_cli.py -i can0
+
+  >> status
+  >> enable Y
+  >> move Y --deg 15 --speed-rpm 150 --acc 10
+  >> disable Y
+  >> help
+  >> quit
+
+One-shot command:
+
+  python3 scripts/mks_can_cli.py [-i INTERFACE] [--timeout-ms MS] <command> [args]
+
+Global options:
+  -i, --interface   SocketCAN interface name (default: can0)
+  --timeout-ms      Per-transaction reply timeout in ms (default: 100)
+
+Commands
+--------
+1. status [joint|all]
+   Read enabled state (3A), encoder position (31), and speed (32).
+   Defaults to all six joints when <joint> is omitted.
+
+   python3 scripts/mks_can_cli.py -i can0 status
+   python3 scripts/mks_can_cli.py -i can0 status Y
+
+2. enable <joint> / disable <joint>
+   Send F3 01 (enable) or F3 00 (disable) and verify acknowledgement.
+
+   python3 scripts/mks_can_cli.py -i can0 enable Y
+   python3 scripts/mks_can_cli.py -i can0 disable Y
+
+3. zero <joint>
+   Set the motor's current position as zero (92).
+
+   python3 scripts/mks_can_cli.py -i can0 zero Y
+
+4. move <joint> (--deg DEG | --rad RAD | --counts COUNTS) [--speed-rpm RPM] [--acc ACC]
+   Send an absolute encoder position move (F5).
+
+   --deg         Target joint angle in degrees
+   --rad         Target joint angle in radians
+   --counts      Target raw encoder counts (+/-8,388,607; 16,384 counts/motor rev)
+   --speed-rpm   Motor speed in RPM, 0-3000 (default: 100)
+   --acc         MKS ramp rate, 0-255; 0 disables ramp (default: 10)
+
+   python3 scripts/mks_can_cli.py -i can0 move Y --deg 15 --speed-rpm 150 --acc 10
+   python3 scripts/mks_can_cli.py -i can0 move X --rad 0.25 --speed-rpm 30
+   python3 scripts/mks_can_cli.py -i can0 move Y --counts 0 --speed-rpm 150
+
+5. estop <joint>
+   Send parameterless emergency stop (F7). Avoid above 1000 RPM.
+
+   python3 scripts/mks_can_cli.py -i can0 estop Y
+
+Exit codes
+----------
+  0  Command succeeded (or frame sent for move/estop)
+  1  SocketCAN error, invalid argument, timeout, or rejected F3 reply

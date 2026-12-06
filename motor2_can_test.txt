@@ -1,0 +1,38 @@
+# Y_joint (motor 02, 150:1, 150 RPM = 6 deg/s, acc 10)
+# Watch replies: candump can0
+
+# --- Control ---
+# Read position
+cansend can0 002#3133
+# Read enabled state
+cansend can0 002#3A3C
+# Enable
+cansend can0 002#F301F6
+# Disable
+cansend can0 002#F300F5
+# Set zero
+cansend can0 002#9294
+# Emergency stop
+cansend can0 002#F7F9
+
+# --- Relative moves (F4) ---
+# +5 deg
+cansend can0 002#F400960A00855570
+# -5 deg
+cansend can0 002#F400960AFF7AABBA
+# +15 deg
+cansend can0 002#F400960A01900027
+# -15 deg
+cansend can0 002#F400960AFE700004
+
+# --- Absolute moves (F5) ---
+# Go to 0 deg
+cansend can0 002#F500960A00000097
+# Go to +15 deg
+cansend can0 002#F500960A01900028
+# Go to -15 deg
+cansend can0 002#F500960AFE700005
+# Go to +30 deg
+cansend can0 002#F500960A032000BA
+# Go to -30 deg
+cansend can0 002#F500960AFCE00073
