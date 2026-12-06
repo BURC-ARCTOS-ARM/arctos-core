@@ -58,16 +58,18 @@ Commands
 
    python3 scripts/mks_can_cli.py -i can0 zero Y
 
-4. move <joint> (--deg DEG | --rad RAD | --counts COUNTS) [--speed-rpm RPM] [--acc ACC]
-   Send an absolute encoder position move (F5).
+4. move <joint> (--deg DEG | --rad RAD | --counts COUNTS) [-r|--relative] [--speed-rpm RPM] [--acc ACC]
+   Send an absolute position move (F5), or a relative offset move (F4) with -r/--relative.
 
-   --deg         Target joint angle in degrees
-   --rad         Target joint angle in radians
+   --deg         Target joint angle (or relative offset) in degrees
+   --rad         Target joint angle (or relative offset) in radians
    --counts      Target raw encoder counts (+/-8,388,607; 16,384 counts/motor rev)
+   -r, --relative Move relative to the current position (MKS F4)
    --speed-rpm   Motor speed in RPM, 0-3000 (default: 100)
    --acc         MKS ramp rate, 0-255; 0 disables ramp (default: 10)
 
    python3 scripts/mks_can_cli.py -i can0 move Y --deg 15 --speed-rpm 150 --acc 10
+   python3 scripts/mks_can_cli.py -i can0 move Y -r --deg -5 --speed-rpm 150 --acc 10
    python3 scripts/mks_can_cli.py -i can0 move X --rad 0.25 --speed-rpm 30
    python3 scripts/mks_can_cli.py -i can0 move Y --counts 0 --speed-rpm 150
 

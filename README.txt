@@ -54,6 +54,7 @@ Run on the Linux/WSL2 host (or inside the hardware container):
   python3 scripts/mks_can_cli.py -i can0 enable X
   python3 scripts/mks_can_cli.py -i can0 zero X
   python3 scripts/mks_can_cli.py -i can0 move X --deg 15 --speed-rpm 100 --acc 10
+  python3 scripts/mks_can_cli.py -i can0 move X -r --deg -5 --speed-rpm 100 --acc 10
   python3 scripts/mks_can_cli.py -i can0 disable X
   python3 scripts/mks_can_cli.py -i can0 estop X
 

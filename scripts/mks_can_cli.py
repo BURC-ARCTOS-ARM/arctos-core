@@ -34,6 +34,7 @@ CMD_READ_SPEED = 0x32
 CMD_READ_ENABLED = 0x3A
 CMD_SET_ZERO = 0x92
 CMD_ENABLE = 0xF3
+CMD_REL_POSITION = 0xF4
 CMD_ABS_POSITION = 0xF5
 CMD_ESTOP = 0xF7
 
@@ -86,6 +87,7 @@ _REPLY_DLC: dict[int, int] = {
     CMD_READ_ENABLED: 3,
     CMD_SET_ZERO: 3,
     CMD_ENABLE: 3,
+    CMD_REL_POSITION: 3,
     CMD_ABS_POSITION: 3,
     CMD_ESTOP: 3,
 }
@@ -127,10 +129,10 @@ def rpm_to_joint_rad_s(motor_rpm: int, gear_ratio: float, inverted: bool) -> flo
     return (motor_rad_s / gear_ratio) * sign
 
 
-def build_abs_position_payload(
-    can_id: int, speed_rpm: int, acceleration: int, target_counts: int
+def _build_position_payload(
+    can_id: int, cmd: int, speed_rpm: int, acceleration: int, target_counts: int
 ) -> bytes:
-    """Build an 8-byte MKS F5 absolute-position frame payload."""
+    """Build an 8-byte MKS F4 (relative) or F5 (absolute) position frame payload."""
     clamped_speed = max(0, min(MAX_MOTOR_SPEED_RPM, speed_rpm))
     clamped_acc = max(0, min(255, acceleration))
     clamped_counts = max(-MAX_ABS_ENCODER_COUNTS, min(MAX_ABS_ENCODER_COUNTS, target_counts))
@@ -139,7 +141,7 @@ def build_abs_position_payload(
     raw_counts = clamped_counts & 0xFFFFFF
     body = bytes(
         (
-            CMD_ABS_POSITION,
+            cmd,
             (clamped_speed >> 8) & 0xFF,
             clamped_speed & 0xFF,
             clamped_acc,
@@ -149,6 +151,20 @@ def build_abs_position_payload(
         )
     )
     return pack_mks_frame(can_id, body)
+
+
+def build_abs_position_payload(
+    can_id: int, speed_rpm: int, acceleration: int, target_counts: int
+) -> bytes:
+    """Build an 8-byte MKS F5 absolute-position frame payload."""
+    return _build_position_payload(can_id, CMD_ABS_POSITION, speed_rpm, acceleration, target_counts)
+
+
+def build_rel_position_payload(
+    can_id: int, speed_rpm: int, acceleration: int, delta_counts: int
+) -> bytes:
+    """Build an 8-byte MKS F4 relative-position frame payload."""
+    return _build_position_payload(can_id, CMD_REL_POSITION, speed_rpm, acceleration, delta_counts)
 
 
 class MksSocketCan:
@@ -260,7 +276,9 @@ def _add_command_subparsers(parser: argparse.ArgumentParser, *, required: bool) 
             "joint", help="Joint axis (X..C), name (X_joint..C_joint), or CAN ID (1..6)"
         )
 
-    move_parser = subparsers.add_parser("move", help="Move to absolute position (F5)")
+    move_parser = subparsers.add_parser(
+        "move", help="Move to absolute position (F5) or by relative offset (F4 with -r/--relative)"
+    )
     move_parser.add_argument(
         "joint", help="Joint axis (X..C), name (X_joint..C_joint), or CAN ID (1..6)"
     )
@@ -269,6 +287,13 @@ def _add_command_subparsers(parser: argparse.ArgumentParser, *, required: bool) 
     target_group.add_argument("--deg", type=float, help="Target joint angle in degrees")
     target_group.add_argument("--rad", type=float, help="Target joint angle in radians")
     target_group.add_argument("--counts", type=int, help="Target raw motor encoder counts")
+
+    move_parser.add_argument(
+        "-r",
+        "--relative",
+        action="store_true",
+        help="Move by a relative offset from the current position (MKS F4)",
+    )
 
     move_parser.add_argument(
         "--speed-rpm",
@@ -356,14 +381,24 @@ def _execute_command(bus: MksSocketCan, args: argparse.Namespace, timeout_s: flo
             target_rad = math.radians(args.deg) if args.deg is not None else args.rad
             target_counts = joint_rad_to_counts(target_rad, spec.gear_ratio, spec.inverted)
 
-        frame = build_abs_position_payload(spec.motor_id, args.speed_rpm, args.acc, target_counts)
+        if args.relative:
+            frame = build_rel_position_payload(
+                spec.motor_id, args.speed_rpm, args.acc, target_counts
+            )
+            cmd_label = "F4 (rel)"
+        else:
+            frame = build_abs_position_payload(
+                spec.motor_id, args.speed_rpm, args.acc, target_counts
+            )
+            cmd_label = "F5"
+
         reply = bus.transact(spec.motor_id, frame, timeout_s)
         target_deg = math.degrees(
             counts_to_joint_rad(target_counts, spec.gear_ratio, spec.inverted)
         )
         reply_text = "no reply" if reply is None else reply.hex(" ")
         print(
-            f"{spec.name} (ID {spec.motor_id}): F5 -> {target_deg:+.3f} deg "
+            f"{spec.name} (ID {spec.motor_id}): {cmd_label} -> {target_deg:+.3f} deg "
             f"({target_counts} counts, {args.speed_rpm} RPM, acc {args.acc}) | "
             f"tx={frame.hex(' ')} | rx={reply_text}"
         )
