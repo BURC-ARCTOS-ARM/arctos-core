@@ -1,24 +1,24 @@
 # Figure-8 (lemniscate) around home, in degrees from zero.
 # X = yaw sweeps left/right once; Y/Z pitch goes up/down twice per loop,
-# which traces an 8. Z moves opposite Y so the forearm stays roughly level.
-# Shape: X = 25*sin(t), Y = 10*sin(2t), Z = -10*sin(2t), 16 points per loop.
+# which traces an 8. Positive Y and Z both lift the arm, so they move together.
+# Shape: X = 25*sin(t), Y = 10*sin(2t), Z = 10*sin(2t), 16 points per loop.
 # Scale the numbers down first if your measured limits are tighter.
 #
 #  X        Y        Z      [speed]  [pause]
-   0.0      0.0      0.0     0        1.0      # home
-    9.6      7.1     -7.1
-   17.7     10.0    -10.0
-   23.1      7.1     -7.1
+    0.0      0.0      0.0    0        1.0      # home
+    9.6      7.1      7.1
+   17.7     10.0     10.0
+   23.1      7.1      7.1
    25.0      0.0      0.0
-   23.1     -7.1      7.1
-   17.7    -10.0     10.0
-    9.6     -7.1      7.1
-    0.0      0.0      0.0      # center crossing
-   -9.6      7.1     -7.1
-  -17.7     10.0    -10.0
-  -23.1      7.1     -7.1
+   23.1     -7.1     -7.1
+   17.7    -10.0    -10.0
+    9.6     -7.1     -7.1
+    0.0      0.0      0.0                    # center crossing
+   -9.6      7.1      7.1
+  -17.7     10.0     10.0
+  -23.1      7.1      7.1
   -25.0      0.0      0.0
-  -23.1     -7.1      7.1
-  -17.7    -10.0     10.0
-   -9.6     -7.1      7.1
-    0.0      0.0      0.0     0        1.0     # home
+  -23.1     -7.1     -7.1
+  -17.7    -10.0    -10.0
+   -9.6     -7.1     -7.1
+    0.0      0.0      0.0    0        1.0      # home
