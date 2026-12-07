@@ -85,3 +85,30 @@ Controls
 --------
 - Ctrl+C: Stop launch, send MKS disable (`F3 00`) to all configured motors,
   and verify disabled state (`3A`).
+
+5. Waypoint demo (X, Y, Z; no ROS 2 required)
+---------------------------------------------
+scripts/mks_waypoints.py moves X, Y and Z through a list of joint waypoints
+using mks_can_cli.py. Waypoint files hold one line per waypoint, in degrees
+from the zero set with `mks_can_cli.py zero`:
+
+  # X    Y    Z   [speed_deg_s]  [pause_s]
+    0    0    0                   1.0
+    20   10  -10
+
+Modes:
+  --mode stop    Coordinated move to each waypoint (all joints arrive together),
+                 wait for arrival, optional pause.
+  --mode smooth  (default) Smooth curve through all waypoints, streamed as F5
+                 targets at --rate Hz (default 10) so the arm does not stop.
+
+Runs as a dry run (prints the plan and limit check) unless --execute is given:
+
+  python3 scripts/mks_waypoints.py waypoints/demo.txt
+  python3 scripts/mks_waypoints.py waypoints/demo.txt --mode stop --speed 3 --execute
+  python3 scripts/mks_waypoints.py waypoints/demo.txt --speed 5 --execute
+  python3 scripts/mks_waypoints.py waypoints/demo.txt --loops 3 --execute
+
+Edit JOINT_LIMITS_DEG and MAX_JOINT_SPEED_DEG_S at the top of the script to
+match the measured arm before running on hardware. Ctrl+C, a missed waypoint
+or a motor that stops replying sends F7 (emergency stop) to X, Y and Z.

@@ -1,0 +1,9 @@
+# Arctos demo path - joint angles in degrees from your set zero
+# X      Y      Z     [speed_deg_s]  [pause_s]
+  0      0      0                     1.0
+  20     10    -10
+  40     20    -20
+  20     30    -10
+  0      20     0
+ -20     10     10
+  0      0      0      3              1.0
