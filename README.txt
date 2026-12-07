@@ -102,6 +102,11 @@ Modes:
   --mode smooth  (default) Smooth curve through all waypoints, streamed as F5
                  targets at --rate Hz (default 10) so the arm does not stop.
 
+Smooth mode aims each target --lead seconds ahead (default 0.3) so the motors do
+not brake between updates, and updates at --rate Hz (default 20). Pauses on
+middle waypoints only apply in stop mode. --speed-rpm N runs every joint at N
+motor RPM instead of a deg/s speed (still capped by MAX_JOINT_SPEED_DEG_S).
+
 Runs as a dry run (prints the plan and limit check) unless --execute is given:
 
   python3 scripts/mks_waypoints.py waypoints/demo.txt

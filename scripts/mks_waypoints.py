@@ -129,6 +129,22 @@ def joint_speed_deg_s(spec: JointSpec, speed_deg_s: float) -> float:
     return min(speed_deg_s, MAX_JOINT_SPEED_DEG_S[spec.name])
 
 
+def peak_speed_ratio(
+    start_point: tuple[float, float, float],
+    samples: list[tuple[float, tuple[float, ...]]],
+    dt: float,
+) -> float:
+    """Highest (curve speed / allowed speed) over all joints and samples."""
+    worst = 0.0
+    previous: tuple[float, ...] = start_point
+    for _, point in samples:
+        for j, spec in enumerate(ARCTOS_JOINTS):
+            allowed = joint_speed_deg_s(spec, math.inf)
+            worst = max(worst, abs(point[j] - previous[j]) / dt / allowed)
+        previous = point
+    return worst
+
+
 def segment_duration(
     start: tuple[float, float, float], end: tuple[float, float, float], speed_deg_s: float
 ) -> float:
@@ -277,6 +293,40 @@ def wait_for_arrival(
         time.sleep(0.05)
 
 
+def stream_smooth(
+    bus: MksSocketCan,
+    start_point: tuple[float, float, float],
+    samples: list[tuple[float, tuple[float, ...]]],
+    dt: float,
+    lead_s: float,
+    acc: int,
+    timeout_s: float,
+) -> None:
+    """Stream the sampled curve as F5 targets, aimed lead_s ahead of the schedule.
+
+    Each command's speed is the path speed at that moment, but its target sits
+    lead_s further along the curve. The motor therefore never reaches a target
+    (and never brakes) before the next command replaces it, so it moves at a
+    continuous speed instead of stopping and starting every update. The last
+    commands converge on the final waypoint so the arm still ends exactly there.
+    """
+    lead_steps = max(0, round(lead_s / dt))
+    positions: list[tuple[float, ...]] = [start_point] + [p for _, p in samples]
+    last = len(positions) - 1
+    start = time.monotonic()
+    for k, (t, _) in enumerate(samples, start=1):
+        aim = min(k + lead_steps, last)
+        # Path speed now (between the scheduled points k-1 and k), per joint.
+        rpms = [
+            joint_deg_s_to_motor_rpm(abs(positions[k][j] - positions[k - 1][j]) / dt, spec)
+            for j, spec in enumerate(ARCTOS_JOINTS)
+        ]
+        send_targets(bus, positions[aim], rpms, acc, timeout_s)
+        sleep_for = start + t - time.monotonic()
+        if sleep_for > 0:
+            time.sleep(sleep_for)
+
+
 def fmt(point: tuple[float, ...]) -> str:
     return "(" + ", ".join(f"{v:+7.2f}" for v in point) + ")"
 
@@ -302,7 +352,14 @@ def main() -> int:
     )
     parser.add_argument("--acc", type=int, default=10, help="MKS acceleration 0..255 (default: 10)")
     parser.add_argument(
-        "--rate", type=float, default=10.0, help="Smooth mode update rate in Hz (default: 10)"
+        "--rate", type=float, default=20.0, help="Smooth mode update rate in Hz (default: 20)"
+    )
+    parser.add_argument(
+        "--lead",
+        type=float,
+        default=0.3,
+        help="Smooth mode look-ahead in seconds: each target is aimed this far ahead so "
+        "motors never brake between updates (default: 0.3; 0 = old stop-and-go behavior)",
     )
     parser.add_argument("--loops", type=int, default=1, help="Repeat the path N times (default: 1)")
     parser.add_argument("--timeout-ms", type=int, default=100)
@@ -327,6 +384,13 @@ def main() -> int:
     errors = check_limits(points, "waypoint")
     dt = 1.0 / args.rate
     samples = build_smooth_path(points, durations, dt) if len(points) > 1 else []
+    if args.mode == "smooth" and samples:
+        # The curve runs faster than the segment average between waypoints. Stretch
+        # the timing so its peak stays within --speed-rpm and MAX_JOINT_SPEED_DEG_S.
+        peak = peak_speed_ratio(points[0], samples, dt)
+        if peak > 1.0:
+            durations = [d * peak * 1.02 for d in durations]
+            samples = build_smooth_path(points, durations, dt)
     if args.mode == "smooth" and not errors:
         errors = check_limits([s[1] for s in samples], "smooth sample")[:3]  # type: ignore[misc]
 
@@ -379,18 +443,7 @@ def main() -> int:
                         )
                         time.sleep(w.pause_s)
                 else:
-                    previous: tuple[float, ...] = points[0]
-                    start = time.monotonic()
-                    for t, target in samples:
-                        rpms = [
-                            joint_deg_s_to_motor_rpm(abs(b - a) / dt, spec)
-                            for spec, a, b in zip(ARCTOS_JOINTS, previous, target, strict=True)
-                        ]
-                        send_targets(bus, target, rpms, args.acc, timeout_s)
-                        previous = target
-                        sleep_for = start + t - time.monotonic()
-                        if sleep_for > 0:
-                            time.sleep(sleep_for)
+                    stream_smooth(bus, points[0], samples, dt, args.lead, args.acc, timeout_s)
                     wait_for_arrival(bus, points[-1], deadline_s=5.0, timeout_s=timeout_s)
                     time.sleep(waypoints[-1].pause_s)
                 current = points[-1]
