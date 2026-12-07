@@ -34,6 +34,7 @@ def make_command(*arguments: str) -> str:
         ("sim", "BACKEND=can", "SCENARIO=multi_joint_sweep"),
         ("sim", "BACKEND=can", "SCENARIO=moveit_sweep"),
         ("sim", "BACKEND=can", "SCENARIO=pick_and_place"),
+        ("sim", "SCENARIO=figure8"),
     ],
 )
 def test_documented_sim_commands_do_not_emit_empty_launch_arguments(

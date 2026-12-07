@@ -216,6 +216,28 @@ def _make_ros_actions(
                 scenario_node,
             ]
         )
+    elif scenario == "figure8":
+        scenario_node = Node(
+            package="arctos_bringup",
+            executable="figure8",
+            parameters=[{"wait_for_rviz": use_rviz, "repeat_scenario": repeat_scenario}],
+            output="screen",
+        )
+        actions.extend(
+            [
+                RegisterEventHandler(
+                    OnProcessExit(
+                        target_action=scenario_node,
+                        on_exit=lambda event, _context: (
+                            [EmitEvent(event=Shutdown(reason="Figure 8 scenario failed"))]
+                            if event.returncode != 0
+                            else []
+                        ),
+                    )
+                ),
+                scenario_node,
+            ]
+        )
     elif scenario == "moveit_sweep":
         scenario_node = Node(
             package="arctos_bringup",
@@ -269,8 +291,8 @@ def _validate(context: LaunchContext) -> tuple[str, str, bool, bool, str, str, s
             raise ValueError(f"CAN interface {can_interface!r} is unavailable") from exc
         if interface_type != "280":
             raise ValueError(f"Interface {can_interface!r} is not a Linux CAN interface")
-    if repeat_scenario and scenario not in {"joint_sweep", "multi_joint_sweep"}:
-        raise ValueError("repeat_scenario requires a joint sweep scenario")
+    if repeat_scenario and scenario not in {"joint_sweep", "multi_joint_sweep", "figure8"}:
+        raise ValueError("repeat_scenario requires a joint sweep or figure8 scenario")
     return mode, backend, use_rviz, repeat_scenario, scenario, can_interface, sim_domain_id
 
 
@@ -449,6 +471,7 @@ def generate_launch_description() -> LaunchDescription:
                     "multi_joint_sweep",
                     "moveit_sweep",
                     "pick_and_place",
+                    "figure8",
                 ],
             ),
             DeclareLaunchArgument("sim_domain_id", default_value="67"),

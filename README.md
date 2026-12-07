@@ -18,6 +18,7 @@ make sim BACKEND=can SCENARIO=multi_joint_sweep
 make sim BACKEND=can SCENARIO=moveit_sweep
 make sim BACKEND=can RVIZ=1 SCENARIO=multi_joint_sweep
 make sim BACKEND=can RVIZ=1 SCENARIO=pick_and_place
+make sim RVIZ=1 SCENARIO=figure8
 ```
 
 The GenericSystem joint sweep moves the base by 0.15 radians from its measured

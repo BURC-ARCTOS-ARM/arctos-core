@@ -54,7 +54,7 @@ CAN_INTERFACE ?=
 EMULATOR_CONFIG ?=
 SIM_OPTIONAL_ARGS = $(if $(strip $(EMULATOR_CONFIG)),emulator_config:="$(EMULATOR_CONFIG)")
 HARDWARE_OPTIONAL_ARGS = $(if $(strip $(CAN_INTERFACE)),can_interface:="$(CAN_INTERFACE)")
-RVIZ_REPEAT = $(if $(filter 1,$(RVIZ)),$(if $(filter joint_sweep multi_joint_sweep,$(SCENARIO)),true,false),false)
+RVIZ_REPEAT = $(if $(filter 1,$(RVIZ)),$(if $(filter joint_sweep multi_joint_sweep figure8,$(SCENARIO)),true,false),false)
 
 
 
@@ -120,7 +120,7 @@ help:
 	@printf '\nRunning the application:\n'
 	@printf '  Launch file: %s/%s\n' "$(APP_PACKAGE)" "$(APP_LAUNCH)"
 	@printf '  make run              Run in simulation mode (same as make sim)\n'
-	@printf '  make sim              Run simulation (BACKEND=mock|can, SCENARIO=joint_sweep|multi_joint_sweep|moveit_sweep|pick_and_place)\n'
+	@printf '  make sim              Run simulation (BACKEND=mock|can, SCENARIO=joint_sweep|multi_joint_sweep|moveit_sweep|pick_and_place|figure8)\n'
 	@printf '                        RVIZ=1 selects DISPLAY_BACKEND=auto|native|browser|virtual (default auto).\n'
 	@printf '                        Browser mode opens the host default browser; OPEN_BROWSER=0 disables this.\n'
 	@printf '                        Set RVIZ_DISPLAY for a non-default native display.\n'
