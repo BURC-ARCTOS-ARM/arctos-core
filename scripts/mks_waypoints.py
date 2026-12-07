@@ -55,6 +55,9 @@ MAX_JOINT_SPEED_DEG_S: dict[str, float] = {
 
 ARRIVAL_TOLERANCE_DEG = 0.5
 
+# Set from --speed-rpm: run every joint at this motor RPM instead of a deg/s speed.
+SPEED_RPM: int | None = None
+
 
 @dataclass
 class Waypoint:
@@ -118,15 +121,22 @@ def check_limits(points: list[tuple[float, float, float]], label: str) -> list[s
     return errors
 
 
+def joint_speed_deg_s(spec: JointSpec, speed_deg_s: float) -> float:
+    """Speed a joint may use: --speed-rpm (converted per gear ratio) if given, else
+    speed_deg_s; never above MAX_JOINT_SPEED_DEG_S."""
+    if SPEED_RPM is not None:
+        speed_deg_s = SPEED_RPM * 6.0 / spec.gear_ratio
+    return min(speed_deg_s, MAX_JOINT_SPEED_DEG_S[spec.name])
+
+
 def segment_duration(
     start: tuple[float, float, float], end: tuple[float, float, float], speed_deg_s: float
 ) -> float:
-    """Time for a segment so the joint with the farthest move runs at speed_deg_s,
-    and no joint exceeds its MAX_JOINT_SPEED_DEG_S."""
+    """Time for a segment so the slowest-finishing joint runs at its allowed speed;
+    the other joints are slowed to arrive at the same moment."""
     duration = 0.0
     for spec, a, b in zip(ARCTOS_JOINTS, start, end, strict=True):
-        joint_speed = min(speed_deg_s, MAX_JOINT_SPEED_DEG_S[spec.name])
-        duration = max(duration, abs(b - a) / joint_speed)
+        duration = max(duration, abs(b - a) / joint_speed_deg_s(spec, speed_deg_s))
     return duration
 
 
@@ -284,6 +294,12 @@ def main() -> int:
     parser.add_argument(
         "--speed", type=float, default=5.0, help="Default joint speed in deg/s (default: 5)"
     )
+    parser.add_argument(
+        "--speed-rpm",
+        type=int,
+        help="Run every joint at this motor RPM (like mks_can_cli.py --speed-rpm); "
+        "overrides --speed and the file's speed column",
+    )
     parser.add_argument("--acc", type=int, default=10, help="MKS acceleration 0..255 (default: 10)")
     parser.add_argument(
         "--rate", type=float, default=10.0, help="Smooth mode update rate in Hz (default: 10)"
@@ -294,6 +310,12 @@ def main() -> int:
         "--execute", action="store_true", help="Actually move the arm (default: dry run)"
     )
     args = parser.parse_args()
+
+    global SPEED_RPM
+    if args.speed_rpm is not None:
+        if args.speed_rpm <= 0:
+            parser.error("--speed-rpm must be positive")
+        SPEED_RPM = args.speed_rpm
 
     waypoints = load_waypoints(args.waypoints)
     points = [w.deg for w in waypoints]
@@ -308,7 +330,17 @@ def main() -> int:
     if args.mode == "smooth" and not errors:
         errors = check_limits([s[1] for s in samples], "smooth sample")[:3]  # type: ignore[misc]
 
-    print(f"{len(waypoints)} waypoints, mode={args.mode}, default speed={args.speed} deg/s")
+    if SPEED_RPM is not None:
+        per_joint = ", ".join(
+            f"{spec.name[0]} {joint_speed_deg_s(spec, 0.0):.1f}" for spec in ARCTOS_JOINTS
+        )
+        speed_text = f"{SPEED_RPM} motor RPM -> deg/s {per_joint} (after caps)"
+    else:
+        speed_text = f"{args.speed} deg/s"
+    print(f"{len(waypoints)} waypoints, mode={args.mode}, speed={speed_text}")
+    if args.mode == "smooth" and any(w.pause_s for w in waypoints[1:-1]):
+        print("NOTE: smooth mode does not stop at middle waypoints; their pauses are ignored. "
+              "Use --mode stop to pause at every waypoint.")
     print("        X        Y        Z    seg time")
     for i, w in enumerate(waypoints):
         seg = f"{durations[i - 1]:6.1f} s" if i else "  start"

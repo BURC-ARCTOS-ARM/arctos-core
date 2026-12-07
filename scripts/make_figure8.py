@@ -10,6 +10,8 @@ Examples:
   python3 scripts/make_figure8.py                       # default size
   python3 scripts/make_figure8.py --x 80 --y 35 --z 35  # bigger
   python3 scripts/make_figure8.py --z 0                 # keep the elbow still
+  python3 scripts/make_figure8.py --pause-each 0.5      # stop 0.5 s at every point
+                                                        # (run with --mode stop)
 """
 
 from __future__ import annotations
@@ -25,6 +27,12 @@ def main() -> int:
     parser.add_argument("--z", type=float, default=25.0, help="Z pitch amplitude, deg (default 25)")
     parser.add_argument("--points", type=int, default=24, help="Points per loop (default 24)")
     parser.add_argument("--pause", type=float, default=1.0, help="Pause at home, s (default 1)")
+    parser.add_argument(
+        "--pause-each",
+        type=float,
+        default=0.0,
+        help="Pause at each non-home waypoint, s (default 0; needs --mode stop to take effect)",
+    )
     parser.add_argument("-o", "--output", default="waypoints/figure8.txt")
     args = parser.parse_args()
 
@@ -47,10 +55,12 @@ def main() -> int:
             for v in (args.x * math.sin(t), args.y * math.sin(2 * t), args.z * math.sin(2 * t))
         )
         row = f"  {x:5.1f}    {y:5.1f}    {z:5.1f}"
-        if k == args.points // 2:
-            row += "                    # center crossing"
         if k == args.points:
             row += f"    0        {args.pause:g}      # home"
+        elif args.pause_each:
+            row += f"    0        {args.pause_each:g}"
+        if k == args.points // 2:
+            row += "                    # center crossing"
         lines.append(row)
 
     with open(args.output, "w", encoding="utf-8", newline="\n") as handle:
